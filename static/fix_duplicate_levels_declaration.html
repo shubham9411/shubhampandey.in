@@ -1,0 +1,3879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hill Valley 3D Explorer - Pinecrest Manor</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1924;
+            touch-action: none;
+        }
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+            cursor: crosshair;
+        }
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 8px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 8px;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 18px rgba(245, 158, 11, 0.45); }
+            50% { transform: scale(1.03); box-shadow: 0 0 28px rgba(245, 158, 11, 0.85); }
+        }
+        .pulse-glow {
+            animation: pulseGlow 2.2s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D Three.js Viewport -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Center Crosshair -->
+    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 flex items-center justify-center">
+        <div class="w-1.5 h-1.5 rounded-full bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.9)]"></div>
+        <div class="w-6 h-6 rounded-full border border-white/40 absolute"></div>
+    </div>
+
+    <!-- Pointer Lock Status Hint (Top Center) -->
+    <div id="pointerLockHint" class="fixed top-20 left-1/2 -translate-x-1/2 z-20 bg-slate-950/85 backdrop-blur-md border border-emerald-400/50 text-emerald-200 px-3.5 py-1.5 rounded-full text-xs font-medium shadow-lg pointer-events-none transition-opacity duration-300">
+        🖱️ Click ground to Free-Look • Press <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">M</kbd> or <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">Tab</kbd> for Map & Cursor
+    </div>
+
+    <!-- Active Pathway Navigation Guidance Banner -->
+    <div id="navGuidanceBanner" class="fixed top-28 left-1/2 -translate-x-1/2 z-20 hidden bg-cyan-950/90 backdrop-blur-md border border-cyan-400/60 rounded-2xl px-4 py-2 shadow-xl flex items-center gap-3 pointer-events-auto">
+        <span class="text-lg animate-bounce">🧭</span>
+        <div class="text-left">
+            <div class="text-[10px] uppercase tracking-wider text-cyan-300 font-bold">Following Trail Route</div>
+            <div class="text-xs font-bold text-white"><span id="navBannerDest">Destination</span> • <span id="navBannerDist" class="text-amber-300">0m</span></div>
+        </div>
+        <button onclick="clearNavRoute()" class="ml-2 bg-slate-900/90 hover:bg-rose-900 text-slate-300 hover:text-white px-2.5 py-1 rounded-xl text-[11px] font-bold transition">✕ Clear</button>
+    </div>
+
+    <!-- Top HUD Bar -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <!-- Left: Location & Active Quest Tracker -->
+        <div class="flex flex-col gap-2 pointer-events-auto max-w-xs sm:max-w-sm">
+            <div class="bg-slate-950/85 backdrop-blur-md border border-slate-700/80 rounded-2xl px-3.5 py-2.5 shadow-xl flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg shrink-0">
+                    🏔️
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span id="currentZoneName" class="font-bold text-sm sm:text-base text-white truncate">Talla Seem</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 font-semibold shrink-0">3D FPS</span>
+                    </div>
+                    <div id="coordText" class="text-[11px] text-slate-400 font-mono truncate">29.6017° N, 79.4145° E • Alt 1510m</div>
+                </div>
+            </div>
+
+            <!-- Level & Tasks Tracker HUD -->
+            <div class="bg-slate-950/85 backdrop-blur-md border border-amber-500/40 rounded-2xl p-3 shadow-xl">
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <div class="flex items-center gap-1.5">
+                        <span id="hudLevelBadge" class="px-2 py-0.5 rounded-lg bg-amber-500/25 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Level 1/5</span>
+                        <span id="hudLevelTitle" class="text-xs font-bold text-white truncate">Valley Forager</span>
+                    </div>
+                    <button onclick="openQuestsModal()" class="text-[10px] text-amber-300 hover:text-amber-200 underline font-semibold shrink-0">Levels</button>
+                </div>
+                <div id="hudTaskList" class="space-y-1 text-[11px]"></div>
+            </div>
+        </div>
+
+        <!-- Right: Safe House Compass, Navigable Map, Audio, Backpack & Vault -->
+        <div class="flex items-center gap-2 pointer-events-auto flex-wrap justify-end">
+            <!-- Safe House Compass -->
+            <div onclick="routeToLandmark('Talla Seem Safe House')" title="Click to plot trail route home" class="cursor-pointer bg-slate-950/85 hover:bg-slate-900 backdrop-blur-md border border-slate-700/80 rounded-2xl px-3 py-2 shadow-xl flex items-center gap-2 transition">
+                <div class="w-7 h-7 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center relative">
+                    <span id="compassArrow" class="text-amber-300 text-xs font-bold transition-transform duration-150">➤</span>
+                </div>
+                <div class="hidden md:block leading-tight">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Safe House</div>
+                    <div id="safeHouseDistText" class="text-xs font-bold text-amber-300">0m</div>
+                </div>
+            </div>
+
+            <!-- Interactive Navigable Map Button -->
+            <button onclick="openNavMapModal()" class="bg-cyan-950/85 hover:bg-cyan-900/95 backdrop-blur-md border border-cyan-400/50 rounded-2xl px-3 py-2 shadow-xl flex items-center gap-1.5 transition active:scale-95">
+                <span class="text-base">🗺️</span>
+                <div class="text-left leading-tight">
+                    <div class="text-[11px] font-bold text-cyan-200">Map & Routes</div>
+                    <div class="text-[10px] text-cyan-400 font-semibold">Press M</div>
+                </div>
+            </button>
+
+            <!-- Sound Toggle Button -->
+            <button id="soundToggleBtn" onclick="toggleAudioMute()" title="Toggle Mountain Audio & SFX" class="bg-slate-950/85 hover:bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-2xl px-3 py-2 shadow-xl flex items-center gap-1.5 transition active:scale-95">
+                <span id="soundToggleIcon" class="text-base">🔊</span>
+                <div class="hidden sm:block text-left leading-tight">
+                    <div class="text-[11px] font-bold text-slate-200">Audio</div>
+                    <div id="soundToggleLabel" class="text-[10px] text-emerald-400 font-semibold">On</div>
+                </div>
+            </button>
+
+            <!-- Backpack Button -->
+            <button onclick="openStorageModal('bag')" class="bg-slate-950/85 hover:bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-2xl px-3 py-2 shadow-xl flex items-center gap-1.5 transition active:scale-95">
+                <span class="text-base">🎒</span>
+                <div class="text-left leading-tight">
+                    <div class="text-[11px] font-bold text-white">Bag</div>
+                    <div id="bagCountBadge" class="text-[10px] text-emerald-300 font-semibold">0 / 8</div>
+                </div>
+            </button>
+
+            <!-- Safe House Vault Button -->
+            <button onclick="openStorageModal('house')" class="bg-amber-950/85 hover:bg-amber-900/95 backdrop-blur-md border border-amber-500/50 rounded-2xl px-3 py-2 shadow-xl flex items-center gap-1.5 transition active:scale-95">
+                <span class="text-base">🏡</span>
+                <div class="text-left leading-tight">
+                    <div class="text-[11px] font-bold text-amber-200">Stash</div>
+                    <div id="stashCountBadge" class="text-[10px] text-amber-400 font-semibold">0 Stored</div>
+                </div>
+            </button>
+        </div>
+    </header>
+
+    <!-- Live HUD Minimap & Artifact Radar (Bottom Right) -->
+    <div id="hudMinimapWrap" onclick="openNavMapModal()" title="Click to open Full Trail Navigator (M)" class="fixed bottom-4 right-4 z-20 cursor-pointer group pointer-events-auto hidden sm:flex flex-col items-end gap-1.5">
+        <div class="bg-slate-950/85 backdrop-blur-md border border-amber-500/40 rounded-full px-3 py-1 shadow-lg flex items-center gap-2 text-[10px] text-amber-200">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+            <span id="nearestArtifactHud">Scanning mission items...</span>
+        </div>
+        <div class="relative w-44 h-36 rounded-2xl overflow-hidden border-2 border-slate-700/90 group-hover:border-cyan-400 shadow-2xl bg-[#14261b] transition">
+            <canvas id="hudMinimapCanvas" class="w-full h-full block"></canvas>
+            <div class="absolute top-1.5 left-2 bg-slate-950/80 px-1.5 py-0.5 rounded text-[9px] font-bold text-cyan-300 tracking-wide">
+                HUD MAP • CLICK TO ROUTE
+            </div>
+        </div>
+    </div>
+
+    <!-- Proximity / Interaction Action Prompt (Bottom Center) -->
+    <div id="actionPrompt" class="fixed bottom-24 sm:bottom-12 left-1/2 -translate-x-1/2 z-20 hidden">
+        <button id="actionBtn" onclick="triggerContextAction()" class="pulse-glow bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-sm sm:text-base transition active:scale-95">
+            <span id="actionIcon" class="text-xl">✨</span>
+            <span id="actionText">Pick up Item (E)</span>
+        </button>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toastBanner" class="fixed top-44 left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all duration-300 opacity-0 -translate-y-3">
+        <div id="toastInner" class="bg-slate-950/90 border border-slate-700 text-white px-4 py-2 rounded-full shadow-2xl text-xs sm:text-sm font-semibold flex items-center gap-2">
+            <span id="toastIcon">🔔</span>
+            <span id="toastMessage">Welcome to Kumaon!</span>
+        </div>
+    </div>
+
+    <!-- Mobile / Touch On-Screen Joystick -->
+    <div id="mobileControls" class="fixed bottom-5 left-5 z-20 flex sm:hidden items-center justify-between pointer-events-none">
+        <div id="joystickZone" class="w-28 h-28 rounded-full bg-slate-950/60 border border-slate-600/60 backdrop-blur-sm relative pointer-events-auto flex items-center justify-center">
+            <div id="joystickKnob" class="w-12 h-12 rounded-full bg-emerald-400/80 border-2 border-white shadow-lg absolute transition-transform duration-75"></div>
+        </div>
+    </div>
+
+    <!-- Bottom Controls Hint (Desktop) -->
+    <div class="hidden sm:flex fixed bottom-3 left-4 z-10 bg-slate-950/75 backdrop-blur-md border border-slate-800/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 items-center gap-3 pointer-events-none">
+        <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">WASD</kbd> Walk</span>
+        <span>•</span>
+        <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">Shift</kbd> Sprint</span>
+        <span>•</span>
+        <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">Mouse</kbd> Free Look</span>
+        <span>•</span>
+        <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">M / Tab</kbd> Map & Cursor</span>
+        <span>•</span>
+        <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200 font-mono">E</kbd> Interact</span>
+    </div>
+
+    <!-- Interactive Navigable Map Modal (Pathway Routing) -->
+    <div id="navMapModal" class="fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+        <div class="bg-slate-900 border border-cyan-500/40 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-950/60">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-xl">🗺️</div>
+                    <div>
+                        <h2 id="navMapTitle" class="text-base sm:text-lg font-extrabold text-white">Kumaon Trail Navigator</h2>
+                        <p id="navMapSubtitle" class="text-xs text-slate-400">Select a destination to plot a route strictly along mountain pathways</p>
+                    </div>
+                </div>
+                <button onclick="closeNavMapModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold transition">✕</button>
+            </div>
+
+            <div class="p-4 flex-1 overflow-y-auto custom-scroll grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <!-- Interactive Map Canvas -->
+                <div class="lg:col-span-2 flex flex-col gap-2">
+                    <div class="relative rounded-2xl overflow-hidden border-2 border-slate-700 bg-[#182b1e] aspect-[16/11] w-full">
+                        <canvas id="navMapCanvas" class="w-full h-full block cursor-pointer"></canvas>
+                        <div class="absolute bottom-2 left-2 bg-slate-950/85 backdrop-blur-sm px-2.5 py-1 rounded-lg text-[10px] text-slate-300 flex items-center gap-3">
+                            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span> You</span>
+                            <span class="flex items-center gap-1"><span class="w-3 h-0.5 bg-stone-400 inline-block"></span> Mountain Trail</span>
+                            <span class="flex items-center gap-1"><span class="w-3 h-1 bg-cyan-400 inline-block"></span> Active Route</span>
+                            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span> Mission Item</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between text-xs text-slate-400 px-1">
+                        <span id="mapRouteStatusText">Tip: Select a landmark on the right or click anywhere on the map to route.</span>
+                        <button onclick="clearNavRoute(); renderNavMapCanvas();" class="text-rose-400 hover:text-rose-300 font-semibold">Clear Route</button>
+                    </div>
+                </div>
+
+                <!-- Quick Destination Selector -->
+                <div class="flex flex-col gap-2">
+                    <div class="text-xs font-bold uppercase tracking-wider text-cyan-300 px-1">Select Destination</div>
+                    <div id="landmarkRouteList" class="space-y-1.5 max-h-[340px] overflow-y-auto custom-scroll pr-1"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Safe House & Backpack Storage Modal -->
+    <div id="storageModal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+        <div class="bg-slate-900 border border-slate-700/90 rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-950/50">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-xl">🏡</div>
+                    <div>
+                        <h2 id="modalTitle" class="text-base sm:text-lg font-extrabold text-white">Talla Seem Safe House & Backpack</h2>
+                        <p id="modalSubtitle" class="text-xs text-slate-400">Store treasures safely inside your 3-story heritage Kumaoni manor</p>
+                    </div>
+                </div>
+                <button onclick="closeStorageModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold transition">✕</button>
+            </div>
+
+            <div id="storageDistanceWarning" class="hidden bg-amber-950/80 border-b border-amber-700/60 px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between gap-2">
+                <span>⚠️ You are out exploring the hills! Walk back to <strong>Talla Seem Safe House</strong> to deposit or withdraw items.</span>
+                <button onclick="closeStorageModal(); routeToLandmark('Talla Seem Safe House');" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0">Route Home</button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
+                <!-- Backpack Column -->
+                <div class="bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5 flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">🎒 Backpack</span>
+                        <span id="modalBagCount" class="text-xs font-mono text-slate-400">0 / 8</span>
+                    </div>
+                    <div id="bagItemsContainer" class="space-y-2 flex-1 min-h-[140px] max-h-[260px] overflow-y-auto custom-scroll pr-1"></div>
+                    <button id="depositAllBtn" onclick="depositAllItems()" class="mt-3 w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-extrabold text-xs transition">
+                        Store All in Safe House
+                    </button>
+                </div>
+
+                <!-- Safe House Vault Column -->
+                <div class="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-3.5 flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-amber-300">🏡 Safe House Stash</span>
+                        <span id="modalStashCount" class="text-xs font-mono text-amber-300/80">0 Stored</span>
+                    </div>
+                    <div id="stashItemsContainer" class="space-y-2 flex-1 min-h-[140px] max-h-[260px] overflow-y-auto custom-scroll pr-1"></div>
+                    <div class="mt-3 pt-2.5 border-t border-amber-500/20 flex items-center justify-between text-xs">
+                        <span class="text-amber-200/80">Collection Value:</span>
+                        <span id="collectionValueText" class="font-bold text-amber-300">0 pts</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- All Expedition Levels Modal -->
+    <div id="questsModal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+        <div class="bg-slate-900 border border-amber-500/40 rounded-3xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-950/60">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-xl">🏆</div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-extrabold text-white">Kumaon Expedition Levels & Tasks</h2>
+                        <p class="text-xs text-slate-400">Complete objectives across the hills to earn upgrades</p>
+                    </div>
+                </div>
+                <button onclick="closeQuestsModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold transition">✕</button>
+            </div>
+            <div id="allLevelsContainer" class="p-4 sm:p-5 space-y-3 overflow-y-auto custom-scroll flex-1"></div>
+        </div>
+    </div>
+
+    <!-- Level Up Celebration Modal -->
+    <div id="levelUpModal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border-2 border-amber-400 rounded-3xl w-full max-w-md p-6 text-center shadow-2xl">
+            <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-3xl">🎉</div>
+            <div class="text-xs font-extrabold uppercase tracking-widest text-amber-400 mb-1">Expedition Level Complete!</div>
+            <h3 id="lvlUpTitle" class="text-xl font-extrabold text-white mb-1">Level 1: Valley Forager</h3>
+            <p id="lvlUpDesc" class="text-xs text-slate-400 mb-4">Explore Talla Seem & Simoli Gwail Mandir</p>
+            <div class="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-3 mb-5">
+                <div class="text-[10px] uppercase tracking-wider text-amber-300 font-bold mb-0.5">Reward Unlocked</div>
+                <div id="lvlUpReward" class="text-sm font-extrabold text-white">+2 Backpack Slots</div>
+            </div>
+            <button onclick="closeLevelUpModal()" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition">
+                Continue Exploring
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. KUMAON WORLD DATA, LEVELS & TASKS
+        // ==========================================
+        const ITEM_TYPES = [
+            { id: 'bell', name: 'Brass Temple Bell', icon: '🔔', desc: 'Sacred resonant Ghanti bell from the hill shrine', points: 40 },
+            { id: 'buransh', name: 'Buransh Blossom', icon: '🌺', desc: 'Vibrant crimson rhododendron flower of Kumaon', points: 25 },
+            { id: 'kafal', name: 'Wild Kafal Berries', icon: '🍓', desc: 'Sweet-tart Himalayan forest berries', points: 20 },
+            { id: 'balmithai', name: 'Almora Bal Mithai', icon: '🍬', desc: 'Roasted khoya fudge coated with white sugar pearls', points: 45 },
+            { id: 'pinecone', name: 'Chir Pine Cone', icon: '🌲', desc: 'Resinous cone from towering Kumaon pine woods', points: 15 },
+            { id: 'aipan', name: 'Aipan Art Scroll', icon: '🎨', desc: 'Traditional geometric ritual artwork on ochre earth', points: 50 },
+            { id: 'quartz', name: 'Himalayan Quartz', icon: '💎', desc: 'Clear crystalline mineral from high ridge rocks', points: 35 },
+            { id: 'tea', name: 'Kulhar Hill Tea', icon: '🍵', desc: 'Fragrant mountain brew served in a clay cup', points: 20 },
+            { id: 'photo', name: 'Valley Vista Frame', icon: '🖼️', desc: 'Scenic keepsake of the surrounding Kumaon ridges', points: 30 },
+            { id: 'springwater', name: 'Kakdi Spring Flask', icon: '💧', desc: 'Pure crystal water from Kakdi Talab & Jharna', points: 35 }
+        ];
+
+        const LEVELS = [
+            {
+                id: 1,
+                title: 'Valley Forager',
+                subtitle: 'Explore Talla Seem & Simoli Gwail Mandir',
+                rewardText: '+2 Backpack Slots (Capacity 10)',
+                applyReward: () => { state.bagCapacity += 2; },
+                tasks: [
+                    { id: 'l1_visit', text: 'Visit Simoli Gwail Mandir', type: 'visit', targetLandmark: 'Simoli Gwail Mandir', target: 1, current: 0, done: false },
+                    { id: 'l1_collect', text: 'Collect 2 Buransh Blossoms', type: 'collect_item', itemId: 'buransh', target: 2, current: 0, done: false },
+                    { id: 'l1_store', text: 'Store 2 items in Safe House', type: 'stash_total', target: 2, current: 0, done: false }
+                ]
+            },
+            {
+                id: 2,
+                title: 'Lachina Forest Ranger',
+                subtitle: 'Venture south into Lachina Forest Park',
+                rewardText: '+18% Trail Walking Speed',
+                applyReward: () => { state.player.speed *= 1.18; },
+                tasks: [
+                    { id: 'l2_visit', text: 'Explore Lachina Forest Park', type: 'visit', targetLandmark: 'Lachina Forest Park', target: 1, current: 0, done: false },
+                    { id: 'l2_kafal', text: 'Forage 2 Wild Kafal Berries', type: 'collect_item', itemId: 'kafal', target: 2, current: 0, done: false },
+                    { id: 'l2_pine', text: 'Store a Chir Pine Cone at Home', type: 'stash_item', itemId: 'pinecone', target: 1, current: 0, done: false }
+                ]
+            },
+            {
+                id: 3,
+                title: 'Pilgrim of Golu Devta',
+                subtitle: 'Journey north along the winding mountain road',
+                rewardText: '+2 Backpack Slots (Capacity 12)',
+                applyReward: () => { state.bagCapacity += 2; },
+                tasks: [
+                    { id: 'l3_temple', text: 'Reach Golu Devta Temple', type: 'visit', targetLandmark: 'Golu Devta Temple', target: 1, current: 0, done: false },
+                    { id: 'l3_studio', text: 'Visit Kumaon Kala Kendra', type: 'visit', targetLandmark: 'Kumaon Kala Kendra', target: 1, current: 0, done: false },
+                    { id: 'l3_bells', text: 'Store 2 Brass Temple Bells', type: 'stash_item', itemId: 'bell', target: 2, current: 0, done: false }
+                ]
+            },
+            {
+                id: 4,
+                title: 'Kakdi Talab & Tarikhet Explorer',
+                subtitle: 'Visit Kakdi Talab spring & the Tarikhet ridge trail',
+                rewardText: '+18% Trail Walking Speed',
+                applyReward: () => { state.player.speed *= 1.18; },
+                tasks: [
+                    { id: 'l4_talab', text: 'Visit Kakdi Talab', type: 'visit', targetLandmark: 'Kakdi Talab', target: 1, current: 0, done: false },
+                    { id: 'l4_palace', text: 'Climb to Tarikhet Ridge (1720m)', type: 'visit', targetLandmark: 'Tarikhet Ridge', target: 1, current: 0, done: false },
+                    { id: 'l4_water', text: 'Store Kakdi Spring Flask at Home', type: 'stash_item', itemId: 'springwater', target: 1, current: 0, done: false }
+                ]
+            },
+            {
+                id: 5,
+                title: 'Master of Kumaon',
+                subtitle: 'Cross east to Saroli Bhumya Mandir & build your collection',
+                rewardText: 'Title: Master of Talla Seem',
+                applyReward: () => {},
+                tasks: [
+                    { id: 'l5_saroli', text: 'Visit Saroli Bhumya Mandir', type: 'visit', targetLandmark: 'Saroli Bhumya Mandir', target: 1, current: 0, done: false },
+                    { id: 'l5_mithai', text: 'Store 2 Almora Bal Mithai', type: 'stash_item', itemId: 'balmithai', target: 2, current: 0, done: false },
+                    { id: 'l5_stash', text: 'Hold 12 treasures in Safe House', type: 'stash_total', target: 12, current: 0, done: false }
+                ]
+            }
+        ];
+
+        // Kumaon Landmarks mapped to 3D world coordinates (Talla Seem Safe House at 0, 0)
+        const LANDMARKS = [
+            { name: 'Talla Seem Safe House', x: 0, z: 0, type: 'safehouse' },
+            { name: 'Talla Seem Naula', x: 20, z: -14, type: 'naula' },
+            { name: 'Simoli Gwail Mandir', x: -52, z: -46, type: 'temple' },
+            { name: 'Kuriya Matela', x: 48, z: -68, type: 'village' },
+            { name: 'Uni', x: -24, z: -86, type: 'village' },
+            { name: 'Banj Ghar Homestay', x: -8, z: -115, type: 'village' },
+            { name: 'Simoli', x: -78, z: -128, type: 'village' },
+            { name: 'Kumaon Kala Kendra', x: -105, z: -225, type: 'village' },
+            { name: 'Golu Devta Temple', x: -135, z: -255, type: 'temple' },
+            { name: 'Gairar', x: -185, z: -110, type: 'village' },
+            { name: 'Tarikhet Ridge', x: -295, z: -155, type: 'village' },
+            { name: 'Simoli-Tarikhet Motor Road', x: -245, z: -135, type: 'road' },
+            { name: 'Gaon Ghar', x: -165, z: 45, type: 'village' },
+            { name: 'Purana Devta Mandir', x: -180, z: 75, type: 'temple' },
+            { name: 'Kakdi Talab', x: -275, z: 45, type: 'spring' },
+            { name: 'Nawali', x: -45, z: 65, type: 'village' },
+            { name: 'Lachina Forest Park', x: -95, z: 165, type: 'forest' },
+            { name: 'Tergaon', x: 55, z: 115, type: 'village' },
+            { name: 'Naugarhar', x: 75, z: 175, type: 'village' },
+            { name: 'Tarswar', x: 115, z: 12, type: 'village' },
+            { name: 'Saroli', x: 165, z: -105, type: 'village' },
+            { name: 'Saroli Bhumya Mandir', x: 285, z: -85, type: 'temple' },
+            { name: 'Taswad', x: 255, z: 75, type: 'village' }
+        ];
+
+        const HOUSE_LABELS = [
+            'Banj Ghar', 'Buransh Ghar', 'Kafal Kutir', 'Golu Bhawan',
+            'Kala Ghar', 'Naula Bhawan', 'Devta Kutir', 'Thok Ghar',
+            'Pahar Ghar', 'Chauk Ghar', 'Malla Ghar', 'Talla Ghar',
+            'Kumaon Kutir', 'Deodar Ghar', 'Goth Bhawan', 'Simal Ghar'
+        ];
+
+        // Mountain Pathway Polylines
+        const PATH_NETWORK = [
+            // Central Spine: Talla Seem -> Naula -> Simoli Gwail Mandir -> Uni -> Amar Home Stay -> Simoli -> Golu Devta
+            [
+                { x: 0, z: 12 }, { x: 18, z: -6 }, { x: -18, z: -18 }, { x: -52, z: -28 }, { x: -34, z: -72 },
+                { x: -12, z: -108 }, { x: -45, z: -118 }, { x: -78, z: -128 }, { x: -92, z: -175 },
+                { x: -105, z: -225 }, { x: -135, z: -255 }
+            ],
+            // Western Ridge Trail: Simoli -> Gairar -> Vardaan Palace
+            [
+                { x: -78, z: -128 }, { x: -130, z: -115 }, { x: -185, z: -110 }, { x: -240, z: -132 }, { x: -295, z: -155 }
+            ],
+            // Simoli to Tarikhet Motor Road (Winding Paved Hill Highway)
+            [
+                { x: -78, z: -128 }, { x: -110, z: -125 }, { x: -155, z: -122 }, { x: -205, z: -130 },
+                { x: -255, z: -142 }, { x: -315, z: -162 }
+            ],
+            // South-West Trail: Talla Seem -> Nawali -> Pawar Home Town -> Old Golu Devta -> Kakdi Talab
+            [
+                { x: 0, z: 12 }, { x: -45, z: 65 }, { x: -105, z: 55 }, { x: -165, z: 45 },
+                { x: -180, z: 75 }, { x: -225, z: 60 }, { x: -260, z: 48 }
+            ],
+            // Southern Forest Trail: Nawali -> Lachina Forest Park -> Naugarhar -> Tergaon -> Talla Seem
+            [
+                { x: -45, z: 65 }, { x: -70, z: 115 }, { x: -95, z: 165 }, { x: -10, z: 172 },
+                { x: 75, z: 175 }, { x: 55, z: 115 }, { x: 28, z: 58 }, { x: 0, z: 12 }
+            ],
+            // Eastern Valley Trail: Talla Seem -> Naula -> Kuriya Matela -> Tarswar -> Saroli -> Saroli Bhumya Mandir -> Taswad
+            [
+                { x: 0, z: 12 }, { x: 20, z: -14 }, { x: 48, z: -68 }, { x: 82, z: -24 }, { x: 115, z: 12 },
+                { x: 145, z: -48 }, { x: 165, z: -105 }, { x: 225, z: -95 }, { x: 285, z: -85 }
+            ],
+            [
+                { x: 115, z: 12 }, { x: 185, z: 45 }, { x: 255, z: 75 }
+            ]
+        ];
+
+        const state = {
+            player: {
+                x: 0,
+                z: 13,
+                yaw: Math.PI,
+                pitch: -0.04,
+                speed: 25.0,
+                eyeHeight: 2.35,
+                bobTimer: 0
+            },
+            bag: [],
+            bagCapacity: 8,
+            stash: [],
+            worldItems: [],
+            colliders: [],
+            walkablePlatforms: [],
+            villagers: [],
+            animals: [],
+            birds: [],
+            vehicles: [],
+            currentLevelIndex: 0,
+            visitedLandmarks: new Set(['Talla Seem Safe House']),
+            collectedCounts: {},
+            nearItem: null,
+            nearSafeHouse: false,
+            activeModal: null,
+            navRoute: null,
+            keys: { w: false, a: false, s: false, d: false, shift: false },
+            joystick: { active: false, dx: 0, dy: 0 },
+            isPointerLocked: false,
+            isDraggingLook: false,
+            lastPointerX: 0,
+            lastPointerY: 0,
+            audioMuted: false
+        };
+
+        // ==========================================
+        // 1B. PROCEDURAL MOUNTAIN SOUNDSCAPE & SFX (WEB AUDIO API)
+        // ==========================================
+        const SoundFX = {
+            ctx: null,
+            windGain: null,
+            waterfallGain: null,
+            initialized: false,
+            stepTimer: 0,
+            bellTimer: 0,
+
+            init() {
+                if (this.initialized) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                this.ctx = new AudioCtx();
+                this.initialized = true;
+
+                // Soft Himalayan Pine Wind & Waterfall Noise Buffer
+                const bufferSize = this.ctx.sampleRate * 3;
+                const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = noiseBuffer.getChannelData(0);
+                let lastOut = 0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    data[i] = (lastOut + 0.03 * white) / 1.03;
+                    lastOut = data[i];
+                    data[i] *= 2.5;
+                }
+
+                // Wind channel
+                const windSrc = this.ctx.createBufferSource();
+                windSrc.buffer = noiseBuffer;
+                windSrc.loop = true;
+                const windFilter = this.ctx.createBiquadFilter();
+                windFilter.type = 'bandpass';
+                windFilter.frequency.value = 340;
+                windFilter.Q.value = 1.4;
+                this.windGain = this.ctx.createGain();
+                this.windGain.gain.value = 0.04;
+                windSrc.connect(windFilter);
+                windFilter.connect(this.windGain);
+                this.windGain.connect(this.ctx.destination);
+                windSrc.start();
+
+                // Waterfall channel (modulated by distance to Kakdi Jharna)
+                const wfSrc = this.ctx.createBufferSource();
+                wfSrc.buffer = noiseBuffer;
+                wfSrc.loop = true;
+                const wfFilter = this.ctx.createBiquadFilter();
+                wfFilter.type = 'lowpass';
+                wfFilter.frequency.value = 820;
+                this.waterfallGain = this.ctx.createGain();
+                this.waterfallGain.gain.value = 0.0;
+                wfSrc.connect(wfFilter);
+                wfFilter.connect(this.waterfallGain);
+                this.waterfallGain.connect(this.ctx.destination);
+                wfSrc.start();
+            },
+
+            resume() {
+                if (!this.initialized) this.init();
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+
+            playFootstep(onStone = false) {
+                if (state.audioMuted || !this.ctx || this.ctx.state !== 'running') return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = onStone ? 'triangle' : 'sine';
+                osc.frequency.setValueAtTime(onStone ? 145 + Math.random() * 25 : 85 + Math.random() * 18, now);
+                osc.frequency.exponentialRampToValueAtTime(38, now + 0.08);
+                gain.gain.setValueAtTime(onStone ? 0.07 : 0.05, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            },
+
+            playTempleBell(vol = 0.06) {
+                if (state.audioMuted || !this.ctx || this.ctx.state !== 'running') return;
+                const now = this.ctx.currentTime;
+                [880, 1318.5, 1760].forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(vol / (idx + 1), now);
+                    gain.gain.exponentialRampToValueAtTime(0.0005, now + 2.4);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 2.5);
+                });
+            },
+
+            playPickup() {
+                if (state.audioMuted) return;
+                this.resume();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.055);
+                    gain.gain.setValueAtTime(0.09, now + i * 0.055);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.25);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.055);
+                    osc.stop(now + i * 0.055 + 0.26);
+                });
+            },
+
+            playDeposit() {
+                if (state.audioMuted) return;
+                this.resume();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [392.0, 493.88, 587.33].forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(f, now + i * 0.06);
+                    gain.gain.setValueAtTime(0.09, now + i * 0.06);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.3);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.06);
+                    osc.stop(now + i * 0.06 + 0.32);
+                });
+            },
+
+            playLevelUp() {
+                if (state.audioMuted) return;
+                this.resume();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.09);
+                    gain.gain.setValueAtTime(0.12, now + i * 0.09);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.45);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.09);
+                    osc.stop(now + i * 0.09 + 0.46);
+                });
+            },
+
+            playCarHorn(vol = 0.05) {
+                if (state.audioMuted || !this.ctx || this.ctx.state !== 'running') return;
+                const now = this.ctx.currentTime;
+                [420, 525].forEach(freq => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(vol * 0.45, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+                });
+            },
+
+            update(dt, isMoving, distToJharna, distToTemple, nearestCarDist) {
+                if (!this.initialized || !this.ctx || this.ctx.state !== 'running') return;
+                const muteMult = state.audioMuted ? 0 : 1;
+
+                if (this.windGain) {
+                    this.windGain.gain.setTargetAtTime(0.038 * muteMult, this.ctx.currentTime, 0.2);
+                }
+                if (this.waterfallGain) {
+                    const wfProx = Math.max(0, 1 - distToJharna / 95);
+                    this.waterfallGain.gain.setTargetAtTime(wfProx * wfProx * 0.24 * muteMult, this.ctx.currentTime, 0.2);
+                }
+
+                if (isMoving) {
+                    const stepInterval = state.keys.shift ? 0.31 : 0.42;
+                    this.stepTimer += dt;
+                    if (this.stepTimer >= stepInterval) {
+                        this.stepTimer = 0;
+                        this.playFootstep(distToTemple < 24);
+                    }
+                } else {
+                    this.stepTimer = 0.28;
+                }
+
+                this.bellTimer += dt;
+                if (this.bellTimer > 9.5) {
+                    this.bellTimer = 0;
+                    if (distToTemple < 110) {
+                        const bellVol = Math.max(0.015, (1 - distToTemple / 110) * 0.085);
+                        this.playTempleBell(bellVol);
+                    }
+                }
+            }
+        };
+
+        function toggleAudioMute() {
+            SoundFX.resume();
+            state.audioMuted = !state.audioMuted;
+            document.getElementById('soundToggleIcon').textContent = state.audioMuted ? '🔇' : '🔊';
+            const lbl = document.getElementById('soundToggleLabel');
+            lbl.textContent = state.audioMuted ? 'Muted' : 'On';
+            lbl.className = state.audioMuted ? 'text-[10px] text-rose-400 font-semibold' : 'text-[10px] text-emerald-400 font-semibold';
+            showToast(state.audioMuted ? '🔇' : '🔊', state.audioMuted ? 'Mountain Audio Muted' : 'Mountain Audio Enabled');
+        }
+
+        // ==========================================
+        // 2. THREE.JS SCENE, SKY & TERRAIN
+        // ==========================================
+        const canvas = document.getElementById('gameCanvas');
+        let scene, camera, renderer;
+        let terrainMesh, skyDomeMesh, sunHaloMesh;
+        let skyClouds = [];
+        let soaringEagles = [];
+        let navWaypointMeshes = [];
+        let navLineMesh = null;
+
+        function getTerrainHeight(x, z) {
+            const ridge1 = Math.sin(x * 0.013) * Math.cos(z * 0.013) * 18;
+            const ridge2 = Math.sin((x + z) * 0.024) * 7.5;
+            const northClimb = Math.max(0, -z * 0.075);
+            const westClimb = Math.max(0, -x * 0.045);
+
+            // Flat terrace around Talla Seem Safe House (0, 0) & Naula (20, -14)
+            const distHome = Math.hypot(x, z);
+            const homeFlatten = Math.max(0, 1 - distHome / 34);
+
+            // Elevated Level Summit Plateau for Grand Simoli Gwail Mandir (-52, -46)
+            const distMandir = Math.hypot(x + 52, z + 46);
+            const mandirSummitBoost = Math.max(0, 1 - distMandir / 34) * 13.5;
+
+            // Sweeping green grass hillock rising up to the temple stair entrance (-53, -25)
+            const dxTeela = (x + 53) / 22.0;
+            const dzTeela = (z + 25) / 14.0;
+            const teelaDistSq = dxTeela * dxTeela + dzTeela * dzTeela;
+            const stairTeelaBoost = teelaDistSq < 1 ? Math.pow(1 - teelaDistSq, 1.25) * 12.6 : 0;
+
+            // Natural basin depression for Kakdi Talab (-275, 45)
+            const distLake = Math.hypot(x + 275, z - 45);
+            const lakeDip = distLake < 30 ? -Math.cos((distLake / 30) * (Math.PI / 2)) * 5.2 : 0;
+
+            const rawHeight = ridge1 + ridge2 + northClimb + westClimb + mandirSummitBoost + stairTeelaBoost + lakeDip;
+            return rawHeight * (1 - homeFlatten * 0.85) + (homeFlatten * 1.5);
+        }
+
+        function getWalkableSurfaceHeight(x, z) {
+            let h = getTerrainHeight(x, z);
+            for (const p of state.walkablePlatforms) {
+                if (p.type === 'rect') {
+                    if (Math.abs(x - p.x) <= p.hw && Math.abs(z - p.z) <= p.hd) {
+                        h = Math.max(h, p.y);
+                    }
+                } else if (p.type === 'ramp_z') {
+                    if (Math.abs(x - p.x) <= p.hw && z >= p.zMin && z <= p.zMax) {
+                        const t = (p.zMax - z) / (p.zMax - p.zMin);
+                        const rampY = p.yBottom + t * (p.yTop - p.yBottom);
+                        h = Math.max(h, rampY);
+                    }
+                }
+            }
+            return h;
+        }
+
+        function resolvePlayerCollisions(nextX, nextZ) {
+            let rx = Math.max(-345, Math.min(345, nextX));
+            let rz = Math.max(-345, Math.min(345, nextZ));
+            const playerR = 0.9;
+
+            for (let pass = 0; pass < 2; pass++) {
+                for (const col of state.colliders) {
+                    if (col.type === 'circle') {
+                        const dx = rx - col.x;
+                        const dz = rz - col.z;
+                        const dist = Math.hypot(dx, dz);
+                        const minDist = col.r + playerR;
+                        if (dist < minDist) {
+                            if (dist < 0.0001) {
+                                rz += minDist;
+                            } else {
+                                const push = (minDist - dist) / dist;
+                                rx += dx * push;
+                                rz += dz * push;
+                            }
+                        }
+                    } else if (col.type === 'box') {
+                        const minX = col.x - col.hw - playerR;
+                        const maxX = col.x + col.hw + playerR;
+                        const minZ = col.z - col.hd - playerR;
+                        const maxZ = col.z + col.hd + playerR;
+                        if (rx > minX && rx < maxX && rz > minZ && rz < maxZ) {
+                            const penLeft = rx - minX;
+                            const penRight = maxX - rx;
+                            const penTop = rz - minZ;
+                            const penBottom = maxZ - rz;
+                            const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+                            if (minPen === penLeft) rx = minX;
+                            else if (minPen === penRight) rx = maxX;
+                            else if (minPen === penTop) rz = minZ;
+                            else rz = maxZ;
+                        }
+                    }
+                }
+            }
+            return { x: rx, z: rz };
+        }
+
+        function initThreeJS() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x8ec5e8);
+            scene.fog = new THREE.FogExp2(0x9ecbe8, 0.0014);
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 1200);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = false;
+
+            const hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x365314, 1.08);
+            hemiLight.position.set(0, 220, 0);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.15);
+            dirLight.position.set(160, 260, 120);
+            scene.add(dirLight);
+
+            buildHimalayanSky();
+            buildTerrainAndPaths();
+            buildDistantHimalayas();
+            buildVillagesAndLandmarks();
+            buildKakdiTalabAndJharna();
+            populateFloraAndStones();
+            populateLivingKumaon();
+            spawnMotorRoadVehicles();
+            spawnWorldItems();
+        }
+
+        // ==========================================
+        // 2B. LAYERED HIMALAYAN SKY, CLOUDS & SOARING EAGLES
+        // ==========================================
+        function buildHimalayanSky() {
+            const skyGeo = new THREE.SphereGeometry(860, 32, 24);
+            const pos = skyGeo.attributes.position;
+            const colors = [];
+            const zenithCol = new THREE.Color(0x1e4e8c);
+            const midSkyCol = new THREE.Color(0x63a4d8);
+            const horizonCol = new THREE.Color(0xdbeafe);
+            const warmGlowCol = new THREE.Color(0xfef3c7);
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i);
+                const vy = pos.getY(i);
+                const vz = pos.getZ(i);
+                const h = Math.max(0, Math.min(1, vy / 860));
+
+                const c = new THREE.Color();
+                if (h < 0.25) {
+                    c.lerpColors(horizonCol, midSkyCol, h / 0.25);
+                } else {
+                    c.lerpColors(midSkyCol, zenithCol, (h - 0.25) / 0.75);
+                }
+
+                const sunDir = new THREE.Vector3(160, 260, 120).normalize();
+                const vDir = new THREE.Vector3(vx, vy, vz).normalize();
+                const sunAmt = Math.max(0, vDir.dot(sunDir));
+                if (sunAmt > 0.75) {
+                    c.lerp(warmGlowCol, Math.pow((sunAmt - 0.75) / 0.25, 2) * 0.55);
+                }
+                colors.push(c.r, c.g, c.b);
+            }
+            skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false });
+            skyDomeMesh = new THREE.Mesh(skyGeo, skyMat);
+            scene.add(skyDomeMesh);
+
+            const sunPos = new THREE.Vector3(310, 460, 230);
+            const sunCore = new THREE.Mesh(
+                new THREE.SphereGeometry(22, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfffbeb, fog: false })
+            );
+            sunCore.position.copy(sunPos);
+            scene.add(sunCore);
+
+            sunHaloMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(48, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.24, fog: false })
+            );
+            sunHaloMesh.position.copy(sunPos);
+            scene.add(sunHaloMesh);
+
+            const cloudTopMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, fog: false });
+            const cloudShadeMat = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.78, fog: false });
+
+            for (let i = 0; i < 26; i++) {
+                const cg = new THREE.Group();
+                const cx = (Math.random() - 0.5) * 1100;
+                const cy = 125 + Math.random() * 65;
+                const cz = (Math.random() - 0.5) * 1100;
+                cg.position.set(cx, cy, cz);
+
+                const puffCount = 4 + Math.floor(Math.random() * 4);
+                for (let p = 0; p < puffCount; p++) {
+                    const r = 10 + Math.random() * 12;
+                    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), p === 0 ? cloudShadeMat : cloudTopMat);
+                    puff.scale.set(1.5, 0.55, 1.15);
+                    puff.position.set((p - puffCount * 0.5) * 13, (p % 2) * 3.5, (Math.random() - 0.5) * 10);
+                    cg.add(puff);
+                }
+                scene.add(cg);
+                skyClouds.push({
+                    mesh: cg,
+                    speed: 1.4 + Math.random() * 1.6,
+                    baseY: cy,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+
+            const eagleMat = new THREE.MeshBasicMaterial({ color: 0x1e1b18, side: THREE.DoubleSide });
+            const eagleCenters = [
+                { x: -52, z: -46, r: 42, y: 68 },
+                { x: -135, z: -255, r: 55, y: 85 },
+                { x: -275, z: 45, r: 48, y: 74 },
+                { x: 140, z: -60, r: 60, y: 78 }
+            ];
+            eagleCenters.forEach((ec, idx) => {
+                const eg = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.6, 5), eagleMat);
+                body.rotation.x = Math.PI / 2;
+                eg.add(body);
+
+                const wingL = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.65), eagleMat);
+                wingL.position.set(-1.2, 0, 0.1);
+                wingL.rotation.x = -Math.PI / 2;
+                eg.add(wingL);
+
+                const wingR = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.65), eagleMat);
+                wingR.position.set(1.2, 0, 0.1);
+                wingR.rotation.x = -Math.PI / 2;
+                eg.add(wingR);
+
+                scene.add(eg);
+                soaringEagles.push({
+                    mesh: eg,
+                    wingL,
+                    wingR,
+                    cx: ec.x,
+                    cz: ec.z,
+                    radius: ec.r,
+                    baseY: ec.y,
+                    angle: idx * 1.5,
+                    speed: 0.22 + idx * 0.04
+                });
+            });
+        }
+
+        function buildTerrainAndPaths() {
+            const size = 760;
+            const segments = 152;
+            const geo = new THREE.PlaneGeometry(size, size, segments, segments);
+            geo.rotateX(-Math.PI / 2);
+
+            const pos = geo.attributes.position;
+            const colors = [];
+
+            const lushGrass = new THREE.Color(0x3a6b35);
+            const sunlitMeadow = new THREE.Color(0x588142);
+            const dryOchreSoil = new THREE.Color(0x7c6f46);
+            const rockySlate = new THREE.Color(0x6b7280);
+            const dirtPathCol = new THREE.Color(0x9a8262);
+            const pavedRoadCol = new THREE.Color(0x334155);
+
+            const distToPolyline = (px, pz, poly) => {
+                let minD = Infinity;
+                for (let i = 0; i < poly.length - 1; i++) {
+                    const a = poly[i];
+                    const b = poly[i + 1];
+                    const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+                    let t = l2 === 0 ? 0 : ((px - a.x) * (b.x - a.x) + (pz - a.z) * (b.z - a.z)) / l2;
+                    t = Math.max(0, Math.min(1, t));
+                    const d = Math.hypot(px - (a.x + t * (b.x - a.x)), pz - (a.z + t * (b.z - a.z)));
+                    if (d < minD) minD = d;
+                }
+                return minD;
+            };
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getTerrainHeight(x, z);
+                pos.setY(i, y);
+
+                const n1 = Math.sin(x * 0.08) * Math.cos(z * 0.08);
+                const n2 = Math.sin(x * 0.23 + z * 0.19);
+                const c = lushGrass.clone();
+                c.lerp(sunlitMeadow, (n1 + 1) * 0.35);
+
+                if (n2 > 0.35) {
+                    c.lerp(dryOchreSoil, (n2 - 0.35) * 0.75);
+                }
+                if (y > 24 || (n1 < -0.55 && n2 < -0.2)) {
+                    c.lerp(rockySlate, Math.min(0.65, Math.max(0, (y - 20) / 30) + 0.25));
+                }
+
+                // Simoli to Tarikhet Paved Motor Road (PATH_NETWORK[2])
+                const motorDist = distToPolyline(x, z, PATH_NETWORK[2]);
+                if (motorDist < 5.0) {
+                    c.lerp(pavedRoadCol, Math.max(0, 1 - motorDist / 5.0));
+                } else {
+                    let minPathDist = Infinity;
+                    for (let pIdx = 0; pIdx < PATH_NETWORK.length; pIdx++) {
+                        if (pIdx === 2) continue;
+                        const d = distToPolyline(x, z, PATH_NETWORK[pIdx]);
+                        if (d < minPathDist) minPathDist = d;
+                    }
+                    if (minPathDist < 3.6) {
+                        const blend = Math.max(0, 1 - minPathDist / 3.6);
+                        c.lerp(dirtPathCol, blend * 0.9);
+                    }
+                }
+
+                colors.push(c.r, c.g, c.b);
+            }
+
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geo.computeVertexNormals();
+
+            const mat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.9,
+                metalness: 0.03,
+                flatShading: true
+            });
+
+            terrainMesh = new THREE.Mesh(geo, mat);
+            scene.add(terrainMesh);
+
+            buildRoadAndFootpathDetails();
+        }
+
+        function buildRoadAndFootpathDetails() {
+            const motorPoly = PATH_NETWORK[2];
+            const dashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+            const edgeStoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+
+            for (let i = 0; i < motorPoly.length - 1; i++) {
+                const a = motorPoly[i], b = motorPoly[i + 1];
+                const dist = Math.hypot(b.x - a.x, b.z - a.z);
+                const ang = Math.atan2(b.x - a.x, b.z - a.z);
+                const steps = Math.floor(dist / 7);
+                for (let s = 0; s < steps; s++) {
+                    const t = (s + 0.5) / steps;
+                    const px = a.x + (b.x - a.x) * t;
+                    const pz = a.z + (b.z - a.z) * t;
+                    const py = getTerrainHeight(px, pz) + 0.14;
+
+                    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 2.4), dashMat);
+                    dash.position.set(px, py, pz);
+                    dash.rotation.y = ang;
+                    scene.add(dash);
+
+                    if (s % 3 === 0) {
+                        const post = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.4, 0.38), edgeStoneMat);
+                        const postX = px + Math.cos(ang) * 4.4;
+                        const postZ = pz - Math.sin(ang) * 4.4;
+                        const postY = getTerrainHeight(postX, postZ);
+                        post.position.set(postX, postY + 0.45, postZ);
+                        scene.add(post);
+                    }
+                }
+            }
+
+            const flagstoneMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.92, flatShading: true });
+            PATH_NETWORK.forEach((poly, pIdx) => {
+                if (pIdx === 2) return;
+                for (let i = 0; i < poly.length - 1; i++) {
+                    const a = poly[i], b = poly[i + 1];
+                    const dist = Math.hypot(b.x - a.x, b.z - a.z);
+                    const steps = Math.floor(dist / 4.2);
+                    for (let s = 0; s < steps; s++) {
+                        const t = (s + 0.5) / steps;
+                        const px = a.x + (b.x - a.x) * t + (Math.sin(s * 3.1) * 0.45);
+                        const pz = a.z + (b.z - a.z) * t + (Math.cos(s * 2.7) * 0.45);
+                        const py = getWalkableSurfaceHeight(px, pz) + 0.02;
+
+                        const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 0.32, 6), flagstoneMat);
+                        stone.position.set(px, py, pz);
+                        stone.rotation.y = s * 0.9;
+                        scene.add(stone);
+                    }
+                }
+            });
+        }
+
+        function buildDistantHimalayas() {
+            const ridgeGeo = new THREE.PlaneGeometry(1850, 260, 120, 18);
+            const pos = ridgeGeo.attributes.position;
+            const colors = [];
+            const rockBase = new THREE.Color(0x475569);
+            const glacierBlue = new THREE.Color(0xbae6fd);
+            const snowWhite = new THREE.Color(0xffffff);
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const y = pos.getY(i);
+                const rowNorm = (y + 130) / 260;
+
+                const majorPeaks =
+                    Math.exp(-Math.pow((x + 360) / 140, 2)) * 125 +
+                    Math.exp(-Math.pow((x + 40) / 175, 2)) * 155 +
+                    Math.exp(-Math.pow((x - 310) / 155, 2)) * 140 +
+                    Math.exp(-Math.pow((x - 620) / 130, 2)) * 110;
+                const crags = Math.abs(Math.sin(x * 0.018)) * 34 + Math.cos(x * 0.043) * 14;
+                const peakH = (majorPeaks + crags + 35) * rowNorm;
+
+                pos.setY(i, peakH - 25);
+                pos.setZ(i, -680 - (1 - rowNorm) * 140 + Math.sin(x * 0.01) * 35);
+
+                const c = rockBase.clone();
+                if (rowNorm > 0.35) {
+                    c.lerp(glacierBlue, Math.min(1, (rowNorm - 0.35) * 2.2));
+                }
+                if (rowNorm > 0.52) {
+                    c.lerp(snowWhite, Math.min(1, (rowNorm - 0.52) * 2.5));
+                }
+                colors.push(c.r, c.g, c.b);
+            }
+
+            ridgeGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            ridgeGeo.computeVertexNormals();
+            const ridgeMat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.85,
+                flatShading: true,
+                side: THREE.DoubleSide
+            });
+            const himalayaMesh = new THREE.Mesh(ridgeGeo, ridgeMat);
+            scene.add(himalayaMesh);
+        }
+
+        // ==========================================
+        // 3. KUMONI AIPAN ART GENERATOR
+        // ==========================================
+        function createAipanWallTexture(bgHex = '#881337') {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = bgHex;
+            ctx.fillRect(0, 0, 256, 256);
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(12, 12, 232, 232);
+            ctx.lineWidth = 2;
+            ctx.strokeRect(22, 22, 212, 212);
+
+            ctx.fillStyle = '#ffffff';
+            for (let i = 28; i < 230; i += 20) {
+                ctx.beginPath(); ctx.arc(i, 17, 3, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(i, 239, 3, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(17, i, 3, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(239, i, 3, 0, Math.PI * 2); ctx.fill();
+            }
+
+            ctx.translate(128, 128);
+            ctx.strokeStyle = '#fef3c7';
+            ctx.lineWidth = 3;
+            for (let r = 0; r < 2; r++) {
+                ctx.save();
+                ctx.rotate((r * Math.PI) / 6);
+                ctx.beginPath();
+                for (let k = 0; k < 3; k++) {
+                    const ang = (k * Math.PI * 2) / 3 - Math.PI / 2;
+                    const px = Math.cos(ang) * 76;
+                    const py = Math.sin(ang) * 76;
+                    if (k === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            ctx.beginPath();
+            ctx.arc(0, 0, 32, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            for (let p = 0; p < 12; p++) {
+                const a = (p * Math.PI * 2) / 12;
+                ctx.beginPath();
+                ctx.arc(Math.cos(a) * 44, Math.sin(a) * 44, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            return tex;
+        }
+
+        const AIPAN_TEX_RED = createAipanWallTexture('#881337');
+        const AIPAN_TEX_OCHRE = createAipanWallTexture('#9a3412');
+
+        // ==========================================
+        // 4. GRAND SIMOLI GWAIL MANDIR, NAULA & MULTI-STORY HOUSES
+        // ==========================================
+        function buildGrandSimoliGwailMandir(x, z) {
+            const baseY = getTerrainHeight(x, z);
+            const g = new THREE.Group();
+            g.position.set(x, baseY, z);
+
+            const stoneLight = new THREE.MeshStandardMaterial({ color: 0xdfd3be, roughness: 0.78 });
+            const stoneTrim = new THREE.MeshStandardMaterial({ color: 0xa89984, roughness: 0.85 });
+            const carvedWood = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.65 });
+            const slateRoof = new THREE.MeshStandardMaterial({ color: 0x29323d, roughness: 0.7, flatShading: true });
+            const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
+            const aipanFriezeMat = new THREE.MeshStandardMaterial({ map: AIPAN_TEX_RED, roughness: 0.65 });
+
+            const plinthH = 4.2;
+            const deepDrop = 28.0;
+            const plinth = new THREE.Mesh(new THREE.BoxGeometry(26.4, plinthH + deepDrop, 28.4), stoneTrim);
+            plinth.position.y = (plinthH - deepDrop) / 2;
+            g.add(plinth);
+
+            const midCornice = new THREE.Mesh(new THREE.BoxGeometry(26.7, 0.45, 28.7), stoneLight);
+            midCornice.position.y = 1.6;
+            g.add(midCornice);
+
+            const woodBeam = new THREE.Mesh(new THREE.BoxGeometry(26.5, 0.38, 28.5), carvedWood);
+            woodBeam.position.y = 2.6;
+            g.add(woodBeam);
+
+            for (let s = -9; s <= 9; s += 6) {
+                const pFrontL = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 0.18), aipanFriezeMat);
+                pFrontL.position.set(s, 3.35, 14.12);
+                g.add(pFrontL);
+
+                const pBack = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 0.18), aipanFriezeMat);
+                pBack.position.set(s, 3.35, -14.12);
+                g.add(pBack);
+
+                const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.3, 2.4), aipanFriezeMat);
+                pLeft.position.set(-13.12, 3.35, s);
+                g.add(pLeft);
+
+                const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.3, 2.4), aipanFriezeMat);
+                pRight.position.set(13.12, 3.35, s);
+                g.add(pRight);
+            }
+
+            const courtyard = new THREE.Mesh(new THREE.BoxGeometry(26.8, 0.45, 28.8), stoneLight);
+            courtyard.position.y = plinthH;
+            g.add(courtyard);
+            const terraceSurfaceY = baseY + plinthH + 0.225;
+
+            state.walkablePlatforms.push({
+                type: 'rect',
+                x: x,
+                z: z,
+                hw: 13.4,
+                hd: 14.4,
+                y: terraceSurfaceY
+            });
+
+            // Grand Stone Staircase on South Face (z + 14 to z + 22.4) with exposed risers & treads
+            // Grand Stone Staircase on South Face (z + 14 to z + 22.4) with vertical stone columns & steps
+            const stepCount = 12;
+            const stairRun = 8.4;
+            const columnBaseDrop = 14.0;
+
+            for (let s = 0; s < stepCount; s++) {
+                const fracTop = (s + 1) / stepCount;
+                const fracBot = s / stepCount;
+                const stepTopY = fracTop * plinthH;
+                const stepZ = 14 + (1 - fracTop) * stairRun;
+                const stepDepth = (stairRun / stepCount) + 0.12;
+
+                // Solid vertical stone column under each step extending deep into the hillside
+                const colH = stepTopY + columnBaseDrop;
+                const stepCol = new THREE.Mesh(new THREE.BoxGeometry(6.2, colH, stepDepth), stoneTrim);
+                stepCol.position.set(0, stepTopY - colH * 0.5, stepZ + stepDepth * 0.45);
+                g.add(stepCol);
+
+                // Distinct lighter stone tread cap on top of each step
+                const tread = new THREE.Mesh(new THREE.BoxGeometry(6.32, 0.24, stepDepth + 0.08), stoneLight);
+                tread.position.set(0, stepTopY - 0.08, stepZ + stepDepth * 0.45);
+                g.add(tread);
+            }
+
+            // Solid vertical side parapet walls along both sides of the staircase (no tilted wedge)
+            [-3.45, 3.45].forEach((cx) => {
+                const railLen = stairRun + 0.8;
+                const railCenterZ = 14 + stairRun * 0.5;
+                const railTopY = plinthH + 0.95;
+                const railColH = railTopY + columnBaseDrop;
+
+                const railWall = new THREE.Mesh(new THREE.BoxGeometry(0.62, railColH, railLen), stoneLight);
+                railWall.position.set(cx, railTopY - railColH * 0.5, railCenterZ);
+                g.add(railWall);
+
+                const cap = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.22, railLen + 0.12), stoneTrim);
+                cap.position.set(cx, railTopY + 0.06, railCenterZ);
+                g.add(cap);
+
+                state.colliders.push({ type: 'box', x: x + cx, z: z + railCenterZ, hw: 0.45, hd: railLen * 0.5 });
+            });
+
+            const groundAtFoot = getTerrainHeight(x, z + 14 + stairRun + 0.6);
+            state.walkablePlatforms.push({
+                type: 'ramp_z',
+                x: x,
+                hw: 2.9,
+                zMin: z + 13.8,
+                zMax: z + 14 + stairRun + 1.0,
+                yTop: terraceSurfaceY,
+                yBottom: groundAtFoot
+            });
+
+            // Perimeter Parapet Walls with SOLID COLLIDERS so player cannot walk through side fences
+            const pBack = new THREE.Mesh(new THREE.BoxGeometry(26.4, 1.35, 0.7), stoneTrim);
+            pBack.position.set(0, plinthH + 0.8, -14.0);
+            g.add(pBack);
+            state.colliders.push({ type: 'box', x: x, z: z - 14.0, hw: 13.3, hd: 0.55 });
+
+            const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.35, 28.4), stoneTrim);
+            pLeft.position.set(-13.0, plinthH + 0.8, 0);
+            g.add(pLeft);
+            state.colliders.push({ type: 'box', x: x - 13.0, z: z, hw: 0.55, hd: 14.3 });
+
+            const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.35, 28.4), stoneTrim);
+            pRight.position.set(13.0, plinthH + 0.8, 0);
+            g.add(pRight);
+            state.colliders.push({ type: 'box', x: x + 13.0, z: z, hw: 0.55, hd: 14.3 });
+
+            const pFrontL = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.35, 0.7), stoneTrim);
+            pFrontL.position.set(-8.4, plinthH + 0.8, 14.0);
+            g.add(pFrontL);
+            state.colliders.push({ type: 'box', x: x - 8.4, z: z + 14.0, hw: 4.9, hd: 0.55 });
+
+            const pFrontR = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.35, 0.7), stoneTrim);
+            pFrontR.position.set(8.4, plinthH + 0.8, 14.0);
+            g.add(pFrontR);
+            state.colliders.push({ type: 'box', x: x + 8.4, z: z + 14.0, hw: 4.9, hd: 0.55 });
+
+            // Twin Entrance Gate Pillars with Brass Kalash Finials
+            [-3.4, 3.4].forEach(gx => {
+                const gatePillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.4, 1.1), stoneLight);
+                gatePillar.position.set(gx, plinthH + 2.2, 13.8);
+                g.add(gatePillar);
+
+                const finial = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 10), goldMat);
+                finial.position.set(gx, plinthH + 4.65, 13.8);
+                g.add(finial);
+            });
+
+            // Grand Open Wooden Mandapa Pavilion hung with Rows of Brass Ghanti Bells
+            const mandapaZ = 3.5;
+            [[-4.2, -3.5], [4.2, -3.5], [-4.2, 3.5], [4.2, 3.5]].forEach(([px, pz]) => {
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 5.2, 8), carvedWood);
+                col.position.set(px, plinthH + 2.6, mandapaZ + pz);
+                g.add(col);
+            });
+
+            const mRoof1 = new THREE.Mesh(new THREE.ConeGeometry(7.2, 2.4, 4), slateRoof);
+            mRoof1.position.set(0, plinthH + 6.2, mandapaZ);
+            mRoof1.rotation.y = Math.PI / 4;
+            g.add(mRoof1);
+
+            const mRoof2 = new THREE.Mesh(new THREE.ConeGeometry(4.2, 1.8, 4), slateRoof);
+            mRoof2.position.set(0, plinthH + 7.6, mandapaZ);
+            mRoof2.rotation.y = Math.PI / 4;
+            g.add(mRoof2);
+
+            for (let b = -3.2; b <= 3.2; b += 1.05) {
+                const bell = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 8), goldMat);
+                bell.position.set(b, plinthH + 4.6, mandapaZ + 3.4);
+                g.add(bell);
+            }
+
+            // Main Garbhagriha Sanctum & Tall Curvilinear Rekha-Prasada Shikhara
+            const sanctumZ = -6.0;
+            const sanctum = new THREE.Mesh(new THREE.BoxGeometry(9.2, 6.2, 9.2), stoneLight);
+            sanctum.position.set(0, plinthH + 3.1, sanctumZ);
+            g.add(sanctum);
+
+            const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.8, 0.4), carvedWood);
+            doorFrame.position.set(0, plinthH + 1.9, sanctumZ + 4.65);
+            g.add(doorFrame);
+
+            const innerGlow = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.0, 3.1),
+                new THREE.MeshBasicMaterial({ color: 0xfde047 })
+            );
+            innerGlow.position.set(0, plinthH + 1.8, sanctumZ + 4.86);
+            g.add(innerGlow);
+
+            for (let tier = 0; tier < 6; tier++) {
+                const w = 8.4 - tier * 1.05;
+                const shikharaBlock = new THREE.Mesh(new THREE.BoxGeometry(w, 1.65, w), tier % 2 === 0 ? stoneLight : stoneTrim);
+                shikharaBlock.position.set(0, plinthH + 6.8 + tier * 1.55, sanctumZ);
+                g.add(shikharaBlock);
+            }
+
+            const amalaka = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.7, 14), stoneTrim);
+            amalaka.position.set(0, plinthH + 16.2, sanctumZ);
+            g.add(amalaka);
+
+            const kalash = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.9, 12), goldMat);
+            kalash.position.set(0, plinthH + 17.5, sanctumZ);
+            g.add(kalash);
+
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 5.5, 6), goldMat);
+            pole.position.set(1.2, plinthH + 18.8, sanctumZ);
+            g.add(pole);
+
+            const flag = new THREE.Mesh(
+                new THREE.ConeGeometry(1.4, 3.4, 3),
+                new THREE.MeshBasicMaterial({ color: 0xdc2626 })
+            );
+            flag.position.set(2.6, plinthH + 20.6, sanctumZ);
+            flag.rotation.z = -Math.PI / 2;
+            g.add(flag);
+
+            scene.add(g);
+            state.colliders.push({ type: 'box', x: x, z: z + sanctumZ, hw: 4.8, hd: 4.8 });
+        }
+
+        // Traditional Kumaoni Naula (Sacred Carved Stone Spring Water Pavilion)
+        function buildKumaoniNaula(x, z) {
+            const baseY = getTerrainHeight(x, z);
+            const g = new THREE.Group();
+            g.position.set(x, baseY, z);
+
+            const stoneDark = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.88, flatShading: true });
+            const stoneCarved = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.8 });
+            const slateRoof = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75, flatShading: true });
+            const aipanMat = new THREE.MeshStandardMaterial({ map: AIPAN_TEX_OCHRE, roughness: 0.7 });
+
+            const platform = new THREE.Mesh(new THREE.BoxGeometry(9.5, 2.8, 9.5), stoneDark);
+            platform.position.y = -1.1;
+            g.add(platform);
+
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.5, 3.6, 0.7), stoneCarved);
+            backWall.position.set(0, 2.0, -3.8);
+            g.add(backWall);
+
+            const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.7, 3.6, 8.2), stoneCarved);
+            leftWall.position.set(-3.9, 2.0, 0);
+            g.add(leftWall);
+
+            const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.7, 3.6, 8.2), stoneCarved);
+            rightWall.position.set(3.9, 2.0, 0);
+            g.add(rightWall);
+
+            const aipanFrieze = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.9, 0.15), aipanMat);
+            aipanFrieze.position.set(0, 3.2, -3.4);
+            g.add(aipanFrieze);
+
+            const waterBasin = new THREE.Mesh(
+                new THREE.PlaneGeometry(6.8, 6.8),
+                new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.35, roughness: 0.15 })
+            );
+            waterBasin.rotation.x = -Math.PI / 2;
+            waterBasin.position.set(0, 0.36, 0.2);
+            g.add(waterBasin);
+
+            const gomukh = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.9), stoneDark);
+            gomukh.position.set(0, 1.35, -3.2);
+            g.add(gomukh);
+
+            const waterJet = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.08, 0.14, 1.0, 8),
+                new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 })
+            );
+            waterJet.position.set(0, 0.85, -2.75);
+            waterJet.rotation.x = 0.25;
+            g.add(waterJet);
+
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 2.4, 4), slateRoof);
+            roof.position.set(0, 5.0, 0);
+            roof.rotation.y = Math.PI / 4;
+            g.add(roof);
+
+            scene.add(g);
+            state.colliders.push({ type: 'box', x: x, z: z - 3.8, hw: 4.3, hd: 0.5 });
+            state.colliders.push({ type: 'box', x: x - 3.9, z: z, hw: 0.5, hd: 4.1 });
+            state.colliders.push({ type: 'box', x: x + 3.9, z: z, hw: 0.5, hd: 4.1 });
+        }
+
+        function buildDetailedKumaoniHouse(x, z, rotY = 0, isSafeHouse = false, colorSeed = 0, houseName = '') {
+            const palettes = [
+                { wall: 0xfef3c7, trim: 0x7c2d12, aipan: AIPAN_TEX_RED },
+                { wall: 0xe0f2fe, trim: 0x1e3a8a, aipan: AIPAN_TEX_OCHRE },
+                { wall: 0xfed7aa, trim: 0x78350f, aipan: AIPAN_TEX_RED },
+                { wall: 0xdcfce7, trim: 0x14532d, aipan: AIPAN_TEX_OCHRE },
+                { wall: 0xfce7f3, trim: 0x831843, aipan: AIPAN_TEX_RED }
+            ];
+            const pal = isSafeHouse
+                ? { wall: 0xfffbeb, trim: 0x5c2d16, aipan: AIPAN_TEX_RED }
+                : palettes[colorSeed % palettes.length];
+
+            const floors = isSafeHouse ? 3 : ((colorSeed % 3) + 1);
+            const width = isSafeHouse ? 14.5 : (7.4 + (colorSeed % 3) * 1.1);
+            const depth = isSafeHouse ? 11.2 : (6.0 + (colorSeed % 2) * 1.0);
+            const floorH = isSafeHouse ? 3.2 : 2.85;
+
+            const hw = width * 0.5;
+            const hd = depth * 0.5;
+            const cornerHeights = [
+                getTerrainHeight(x, z),
+                getTerrainHeight(x - hw, z - hd),
+                getTerrainHeight(x + hw, z - hd),
+                getTerrainHeight(x - hw, z + hd),
+                getTerrainHeight(x + hw, z + hd)
+            ];
+            const maxCornerY = Math.max(...cornerHeights);
+            const minCornerY = Math.min(...cornerHeights);
+            const groundFloorY = maxCornerY + 0.35;
+            const skirtDepth = Math.max(12.0, (maxCornerY - minCornerY) + 12.0);
+
+            const group = new THREE.Group();
+            group.position.set(x, groundFloorY, z);
+            group.rotation.y = rotY;
+
+            const stoneBaseMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92, flatShading: true });
+            const wallMat = new THREE.MeshStandardMaterial({ color: pal.wall, roughness: 0.78 });
+            const woodMat = new THREE.MeshStandardMaterial({ color: pal.trim, roughness: 0.65 });
+            const slateMat = new THREE.MeshStandardMaterial({ color: isSafeHouse ? 0x1e293b : 0x334155, roughness: 0.75, flatShading: true });
+            const aipanMat = new THREE.MeshStandardMaterial({ map: pal.aipan, roughness: 0.65 });
+            const glowWinMat = new THREE.MeshBasicMaterial({ color: isSafeHouse ? 0xfde047 : 0xfef08a });
+
+            const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.9, skirtDepth, depth + 0.9), stoneBaseMat);
+            plinth.position.y = -skirtDepth / 2;
+            group.add(plinth);
+
+            const ledge = new THREE.Mesh(new THREE.BoxGeometry(width + 1.1, 0.28, depth + 1.1), woodMat);
+            ledge.position.y = 0.05;
+            group.add(ledge);
+
+            for (let f = 0; f < floors; f++) {
+                const fy = f * floorH;
+                const wScale = f === 2 && !isSafeHouse ? 0.92 : 1.0;
+                const curW = width * wScale;
+                const curD = depth * wScale;
+
+                const body = new THREE.Mesh(new THREE.BoxGeometry(curW, floorH, curD), wallMat);
+                body.position.y = fy + floorH / 2;
+                group.add(body);
+
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(curW + 0.35, 0.26, curD + 0.35), woodMat);
+                beam.position.y = fy + floorH;
+                group.add(beam);
+
+                if (f === 0) {
+                    const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.15, 0.25), woodMat);
+                    door.position.set(0, 1.08, curD / 2 + 0.08);
+                    group.add(door);
+
+                    const aipanL = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), aipanMat);
+                    aipanL.position.set(-2.1, 1.4, curD / 2 + 0.05);
+                    group.add(aipanL);
+
+                    const aipanR = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), aipanMat);
+                    aipanR.position.set(2.1, 1.4, curD / 2 + 0.05);
+                    group.add(aipanR);
+                } else {
+                    const balc = new THREE.Mesh(new THREE.BoxGeometry(curW + 0.9, 0.2, 1.35), woodMat);
+                    balc.position.set(0, fy + 0.1, curD / 2 + 0.55);
+                    group.add(balc);
+
+                    const rail = new THREE.Mesh(new THREE.BoxGeometry(curW + 0.9, 0.85, 0.15), woodMat);
+                    rail.position.set(0, fy + 0.55, curD / 2 + 1.15);
+                    group.add(rail);
+
+                    const aipanCenter = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), aipanMat);
+                    aipanCenter.position.set(0, fy + 1.55, curD / 2 + 0.05);
+                    group.add(aipanCenter);
+                }
+
+                [-curW * 0.34, curW * 0.34].forEach(wx => {
+                    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.22), woodMat);
+                    winFrame.position.set(wx, fy + 1.55, curD / 2 + 0.05);
+                    group.add(winFrame);
+
+                    const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.82), glowWinMat);
+                    pane.position.set(wx, fy + 1.55, curD / 2 + 0.17);
+                    group.add(pane);
+                });
+
+                const sideAipanL = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), aipanMat);
+                sideAipanL.rotation.y = -Math.PI / 2;
+                sideAipanL.position.set(-curW / 2 - 0.04, fy + 1.5, 0);
+                group.add(sideAipanL);
+
+                const sideAipanR = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), aipanMat);
+                sideAipanR.rotation.y = Math.PI / 2;
+                sideAipanR.position.set(curW / 2 + 0.04, fy + 1.5, 0);
+                group.add(sideAipanR);
+            }
+
+            const totalH = floors * floorH;
+            const roofRadius = Math.max(width, depth) * 0.78;
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(roofRadius, isSafeHouse ? 3.5 : 2.5, 4), slateMat);
+            roof.position.y = totalH + (isSafeHouse ? 1.75 : 1.25);
+            roof.rotation.y = Math.PI / 4;
+            group.add(roof);
+
+            const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.95), stoneBaseMat);
+            chimney.position.set(width * 0.28, totalH + 1.8, -depth * 0.2);
+            group.add(chimney);
+
+            if (isSafeHouse) {
+                const signBoard = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.0, 0.24), woodMat);
+                signBoard.position.set(0, floorH + 0.15, depth / 2 + 1.25);
+                group.add(signBoard);
+
+                // Solid Courtyard Stone Wall with Open South Entrance
+                const cwBack = new THREE.Mesh(new THREE.BoxGeometry(20, 1.35, 0.65), stoneBaseMat);
+                cwBack.position.set(0, 0.45, -8.5);
+                group.add(cwBack);
+                state.colliders.push({ type: 'box', x: x, z: z - 8.5, hw: 10.2, hd: 0.55 });
+
+                const cwLeft = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 17.5), stoneBaseMat);
+                cwLeft.position.set(-9.8, 0.45, 0);
+                group.add(cwLeft);
+                state.colliders.push({ type: 'box', x: x - 9.8, z: z, hw: 0.55, hd: 8.8 });
+
+                const cwRight = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 17.5), stoneBaseMat);
+                cwRight.position.set(9.8, 0.45, 0);
+                group.add(cwRight);
+                state.colliders.push({ type: 'box', x: x + 9.8, z: z, hw: 0.55, hd: 8.8 });
+
+                const cwFrontL = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.35, 0.65), stoneBaseMat);
+                cwFrontL.position.set(-6.5, 0.45, 8.5);
+                group.add(cwFrontL);
+                state.colliders.push({ type: 'box', x: x - 6.5, z: z + 8.5, hw: 3.5, hd: 0.55 });
+
+                const cwFrontR = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.35, 0.65), stoneBaseMat);
+                cwFrontR.position.set(6.5, 0.45, 8.5);
+                group.add(cwFrontR);
+                state.colliders.push({ type: 'box', x: x + 6.5, z: z + 8.5, hw: 3.5, hd: 0.55 });
+
+                // Deep stone retaining apron under the front courtyard wall & entrance so hillside drops are solidly anchored
+                const frontApron = new THREE.Mesh(new THREE.BoxGeometry(20.2, skirtDepth, 1.2), stoneBaseMat);
+                frontApron.position.set(0, -skirtDepth / 2 - 0.15, 8.5);
+                group.add(frontApron);
+
+                // Stepped stone threshold slabs at the south courtyard entrance (z = 8.5)
+                for (let st = 0; st < 3; st++) {
+                    const stepSlab = new THREE.Mesh(new THREE.BoxGeometry(4.2, skirtDepth + 0.35 - st * 0.18, 0.75), stoneBaseMat);
+                    stepSlab.position.set(0, -(skirtDepth + 0.35 - st * 0.18) * 0.5 + 0.25 - st * 0.18, 8.9 + st * 0.65);
+                    group.add(stepSlab);
+                }
+
+                const lantern = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.45, 10, 10),
+                    new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+                );
+                lantern.position.set(0, 3.0, depth / 2 + 0.55);
+                group.add(lantern);
+            }
+
+            if (houseName) {
+                const namePlate = createLandmarkSignSprite(houseName, isSafeHouse ? 'safehouse' : 'house');
+                namePlate.scale.set(isSafeHouse ? 11.5 : 8.2, isSafeHouse ? 2.5 : 1.8, 1);
+                namePlate.position.set(0, totalH + (isSafeHouse ? 5.2 : 3.9), 0);
+                group.add(namePlate);
+            }
+
+            scene.add(group);
+            state.colliders.push({
+                type: 'box',
+                x: x,
+                z: z,
+                hw: (width + 0.8) / 2,
+                hd: (depth + 0.8) / 2
+            });
+        }
+
+        // Floating 3D Landmark Signboards so villages, temples & Naula are recognizable in First-Person
+        function createLandmarkSignSprite(name, type) {
+            const c = document.createElement('canvas');
+            c.width = 384;
+            c.height = 84;
+            const ctx = c.getContext('2d');
+
+            const isHome = type === 'safehouse';
+            const isTemple = type === 'temple';
+            ctx.fillStyle = isHome ? 'rgba(120, 53, 15, 0.88)' : (isTemple ? 'rgba(88, 28, 135, 0.86)' : 'rgba(15, 23, 42, 0.82)');
+            ctx.strokeStyle = isHome ? '#fbbf24' : (isTemple ? '#e879f9' : '#38bdf8');
+            ctx.lineWidth = 4;
+
+            ctx.beginPath();
+            ctx.roundRect(6, 6, 372, 72, 22);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.font = '700 22px Inter, sans-serif';
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const icon = isHome ? '🏡 ' : (isTemple ? '🛕 ' : (type === 'naula' ? '💧 ' : (type === 'spring' ? '🌊 ' : '📍 ')));
+            ctx.fillText(icon + name, 192, 43);
+
+            const tex = new THREE.CanvasTexture(c);
+            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+            const sprite = new THREE.Sprite(mat);
+            sprite.scale.set(13.5, 3.0, 1);
+            return sprite;
+        }
+
+        function buildVillagesAndLandmarks() {
+            // Grandest 3-story Safe House at (0, 0)
+            buildDetailedKumaoniHouse(0, 0, 0, true, 0, 'Talla Seem Safe House');
+
+            // Add Floating 3D Signboards above major landmarks
+            LANDMARKS.forEach(lm => {
+                const sy = getWalkableSurfaceHeight(lm.x, lm.z) + (lm.name === 'Simoli Gwail Mandir' ? 23 : (lm.type === 'safehouse' ? 15.5 : 11.5));
+                const sign = createLandmarkSignSprite(lm.name, lm.type);
+                sign.position.set(lm.x, sy, lm.z);
+                scene.add(sign);
+            });
+
+            // Grand Hilltop Temple Complex
+            buildGrandSimoliGwailMandir(-52, -46);
+
+            // Traditional Stone Spring Pavilion (Naula)
+            buildKumaoniNaula(20, -14);
+
+            // Helper to check if a house footprint is clear of roads, footpaths, and other houses
+            const isHouseSiteClear = (hx, hz, minRoadDist = 11) => {
+                const motorPoly = PATH_NETWORK[2];
+                for (let i = 0; i < motorPoly.length - 1; i++) {
+                    const a = motorPoly[i], b = motorPoly[i + 1];
+                    const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+                    let t = l2 === 0 ? 0 : ((hx - a.x) * (b.x - a.x) + (hz - a.z) * (b.z - a.z)) / l2;
+                    t = Math.max(0, Math.min(1, t));
+                    const d = Math.hypot(hx - (a.x + t * (b.x - a.x)), hz - (a.z + t * (b.z - a.z)));
+                    if (d < minRoadDist + 3.5) return false;
+                }
+                for (const poly of PATH_NETWORK) {
+                    for (let i = 0; i < poly.length - 1; i++) {
+                        const a = poly[i], b = poly[i + 1];
+                        const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+                        let t = l2 === 0 ? 0 : ((hx - a.x) * (b.x - a.x) + (hz - a.z) * (b.z - a.z)) / l2;
+                        t = Math.max(0, Math.min(1, t));
+                        const d = Math.hypot(hx - (a.x + t * (b.x - a.x)), hz - (a.z + t * (b.z - a.z)));
+                        if (d < minRoadDist) return false;
+                    }
+                }
+                for (const col of state.colliders) {
+                    if (Math.hypot(hx - col.x, hz - col.z) < 15) return false;
+                }
+                return true;
+            };
+
+            const villageClusters = [
+                { cx: 6, cz: -10, count: 3, spread: 22 },     // Talla Seem
+                { cx: 48, cz: -68, count: 3, spread: 24 },    // Kuriya Matela
+                { cx: -24, cz: -86, count: 2, spread: 18 },   // Uni
+                { cx: -8, cz: -115, count: 2, spread: 18 },   // Banj Ghar Homestay
+                { cx: -78, cz: -128, count: 4, spread: 28 },  // Simoli
+                { cx: -105, cz: -225, count: 3, spread: 24 }, // Pahadi Chitra Studio
+                { cx: -185, cz: -110, count: 3, spread: 24 }, // Gairar
+                { cx: -295, cz: -155, count: 2, spread: 22 }, // Tarikhet Ridge
+                { cx: -165, cz: 45, count: 3, spread: 24 },   // Gaon Ghar
+                { cx: -45, cz: 65, count: 2, spread: 20 },    // Nawali
+                { cx: 55, cz: 115, count: 3, spread: 24 },    // Tergaon
+                { cx: 75, cz: 175, count: 3, spread: 24 },    // Naugarhar
+                { cx: 115, cz: 12, count: 3, spread: 24 },    // Tarswar
+                { cx: 165, cz: -105, count: 3, spread: 26 },  // Saroli
+                { cx: 255, cz: 75, count: 3, spread: 24 }     // Taswad
+            ];
+
+            let colorSeed = 0;
+            villageClusters.forEach(cluster => {
+                let placed = 0;
+                for (let attempt = 0; attempt < cluster.count * 12 && placed < cluster.count; attempt++) {
+                    const ang = (attempt / (cluster.count * 12)) * Math.PI * 2 + colorSeed * 0.5;
+                    const dist = 12 + (attempt % 4) * (cluster.spread * 0.25);
+                    const hx = cluster.cx + Math.cos(ang) * dist;
+                    const hz = cluster.cz + Math.sin(ang) * dist;
+                    if (!isHouseSiteClear(hx, hz, 11.5)) continue;
+                    const rotY = Math.atan2(cluster.cx - hx, cluster.cz - hz);
+                    const hLabel = HOUSE_LABELS[colorSeed % HOUSE_LABELS.length];
+                    buildDetailedKumaoniHouse(hx, hz, rotY, false, colorSeed++, hLabel);
+                    placed++;
+                }
+            });
+
+            const smallTemples = [
+                { x: -135, z: -255 },
+                { x: -180, z: 75 },
+                { x: 285, z: -85 }
+            ];
+            smallTemples.forEach(t => {
+                const ty = getTerrainHeight(t.x, t.z);
+                const g = new THREE.Group();
+                g.position.set(t.x, ty, t.z);
+
+                const base = new THREE.Mesh(new THREE.BoxGeometry(8.4, 8.5, 8.4), new THREE.MeshStandardMaterial({ color: 0xe2d5be, roughness: 0.8 }));
+                base.position.y = -2.0;
+                g.add(base);
+
+                const spire = new THREE.Mesh(new THREE.ConeGeometry(3.8, 7.5, 4), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 }));
+                spire.position.y = 5.8;
+                spire.rotation.y = Math.PI / 4;
+                g.add(spire);
+
+                const flag = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.2, 3), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+                flag.position.set(0.6, 10.6, 0);
+                flag.rotation.z = -Math.PI / 2;
+                g.add(flag);
+
+                scene.add(g);
+                state.colliders.push({ type: 'box', x: t.x, z: t.z, hw: 4.2, hd: 4.2 });
+            });
+        }
+
+        // ==========================================
+        // 5. KAKDI TALAB (DEEP LAKE) & MULTI-TIER JHARNA WATERFALL
+        // ==========================================
+        let waterfallSheets = [];
+        let waterfallFoamRings = [];
+        let waterfallMistClouds = [];
+        let lakeWaterMesh = null;
+
+        function buildKakdiTalabAndJharna() {
+            const lx = -275, lz = 45;
+            const waterSurfaceY = getTerrainHeight(-250, 48) - 0.35;
+            state.lake = { x: lx, z: lz, radius: 26, surfaceY: waterSurfaceY };
+
+            // Deep dark lakebed & stepped underwater shelf
+            const lakeBed = new THREE.Mesh(
+                new THREE.CircleGeometry(27, 44),
+                new THREE.MeshStandardMaterial({ color: 0x071e2b, roughness: 0.95 })
+            );
+            lakeBed.rotation.x = -Math.PI / 2;
+            lakeBed.position.set(lx, waterSurfaceY - 2.8, lz);
+            scene.add(lakeBed);
+
+            const waterMat = new THREE.MeshStandardMaterial({
+                color: 0x0284c7,
+                emissive: 0x0369a1,
+                emissiveIntensity: 0.28,
+                roughness: 0.12,
+                metalness: 0.75,
+                transparent: true,
+                opacity: 0.84
+            });
+            lakeWaterMesh = new THREE.Mesh(new THREE.CircleGeometry(26.2, 48), waterMat);
+            lakeWaterMesh.rotation.x = -Math.PI / 2;
+            lakeWaterMesh.position.set(lx, waterSurfaceY, lz);
+            scene.add(lakeWaterMesh);
+
+            // Shoreline Boulders, Reeds & Floating Lotus/Lily Pads around Kakdi Talab
+            const shoreRockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, flatShading: true });
+            const reedMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8, side: THREE.DoubleSide });
+            for (let b = 0; b < 28; b++) {
+                const ang = (b / 28) * Math.PI * 2;
+                if (ang > 2.7 && ang < 3.6) continue; // Leave waterfall cliff side open
+                const rx = lx + Math.cos(ang) * 26.2;
+                const rz = lz + Math.sin(ang) * 26.2;
+                const ry = getTerrainHeight(rx, rz);
+                const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1 + (b % 3) * 0.45, 0), shoreRockMat);
+                boulder.position.set(rx, Math.max(ry, waterSurfaceY - 0.3), rz);
+                boulder.scale.set(1.3, 0.75, 1.2);
+                boulder.rotation.y = b * 0.9;
+                scene.add(boulder);
+
+                if (b % 2 === 0) {
+                    for (let r = 0; r < 4; r++) {
+                        const reed = new THREE.Mesh(new THREE.ConeGeometry(0.08, 1.5 + (r % 2) * 0.5, 3), reedMat);
+                        reed.position.set(rx + (r - 1.5) * 0.35, waterSurfaceY + 0.55, rz + ((r % 2) - 0.5) * 0.35);
+                        reed.rotation.z = (r - 1.5) * 0.12;
+                        scene.add(reed);
+                    }
+                }
+            }
+
+            const padMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+            const lotusMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+            for (let i = 0; i < 18; i++) {
+                const ang = i * 2.1;
+                const dist = 6.5 + (i % 6) * 3.1;
+                const px = lx + Math.cos(ang) * dist;
+                const pz = lz + Math.sin(ang) * dist;
+                const pad = new THREE.Mesh(new THREE.CircleGeometry(0.72, 10), padMat);
+                pad.rotation.x = -Math.PI / 2;
+                pad.position.set(px, waterSurfaceY + 0.04, pz);
+                scene.add(pad);
+
+                if (i % 3 === 0) {
+                    const lotus = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.28, 6), lotusMat);
+                    lotus.position.set(px, waterSurfaceY + 0.18, pz);
+                    scene.add(lotus);
+                }
+            }
+
+            // Multi-Tiered Rocky Jharna Cliff & Cascading Waterfall
+            const jx = -296, jz = 42;
+            const cliffMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9, flatShading: true });
+            const mossMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9, flatShading: true });
+
+            for (let tier = 0; tier < 4; tier++) {
+                const h = 11 - tier * 1.8;
+                const cliff = new THREE.Mesh(new THREE.DodecahedronGeometry(7.2 - tier * 0.7, 1), cliffMat);
+                cliff.scale.set(1.25, h / 4.8, 2.0);
+                cliff.position.set(jx - tier * 3.2, waterSurfaceY + h * 0.45 + tier * 5.4 - 1.5, jz + (tier % 2 === 0 ? -2.8 : 2.8));
+                scene.add(cliff);
+
+                const moss = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 0), mossMat);
+                moss.position.set(jx - tier * 3.0 + 1.6, waterSurfaceY + h * 0.75 + tier * 5.2, jz + (tier % 2 === 0 ? 5.6 : -5.6));
+                scene.add(moss);
+            }
+
+            const mainStreamMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82, side: THREE.DoubleSide });
+            const foamStreamMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+
+            for (let s = 0; s < 6; s++) {
+                const w = s % 2 === 0 ? 3.8 : 1.7;
+                const h = 25 - s * 1.3;
+                const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, h), s % 2 === 0 ? mainStreamMat : foamStreamMat);
+                sheet.position.set(jx + 2.6 + s * 0.35, waterSurfaceY + h * 0.46, jz + (s - 2.5) * 1.35);
+                sheet.rotation.y = Math.PI / 2;
+                sheet.rotation.x = -0.2;
+                scene.add(sheet);
+                waterfallSheets.push({ mesh: sheet, baseY: sheet.position.y, phase: s * 1.3 });
+            }
+
+            for (let r = 0; r < 4; r++) {
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(1.3 + r * 1.6, 2.2 + r * 1.7, 24),
+                    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.set(jx + 6.8, waterSurfaceY + 0.08, jz);
+                scene.add(ring);
+                waterfallFoamRings.push({ mesh: ring, phase: r * 1.6 });
+            }
+
+            // Rising Waterfall Mist Clouds at Plunge Pool
+            const mistMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.38 });
+            for (let m = 0; m < 7; m++) {
+                const mist = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6 + (m % 3) * 0.5, 1), mistMat);
+                const mx = jx + 5.5 + (m % 3) * 1.4;
+                const mz = jz + (m - 3) * 1.5;
+                const my = waterSurfaceY + 0.8 + (m % 2) * 1.2;
+                mist.position.set(mx, my, mz);
+                scene.add(mist);
+                waterfallMistClouds.push({ mesh: mist, baseY: my, phase: m * 1.1 });
+            }
+        }
+
+        // ==========================================
+        // 6. EXPRESSIVE TREES, ROCKY GRASS, HAYSTACKS, ANIMALS, VILLAGERS & VEHICLES
+        // ==========================================
+        function createExpressiveTree(x, z, type) {
+            const y = getTerrainHeight(x, z);
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+
+            const leanX = (Math.sin(x * 0.3) * 0.06);
+            const leanZ = (Math.cos(z * 0.3) * 0.06);
+            group.rotation.set(leanX, (x * 13 + z * 7) % (Math.PI * 2), leanZ);
+
+            const scale = 0.88 + ((Math.abs(Math.sin(x * 0.17 + z * 0.23))) * 0.48);
+            group.scale.setScalar(scale);
+
+            const trunkMat = new THREE.MeshStandardMaterial({ color: type === 'oak' ? 0x4a3728 : 0x5c3d28, roughness: 0.95 });
+            const trunkH = type === 'pine' ? 5.6 : 4.2;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.56, trunkH, 7), trunkMat);
+            trunk.position.y = trunkH * 0.45;
+            group.add(trunk);
+
+            if (type === 'pine') {
+                const shades = [0x14532d, 0x166534, 0x15803d, 0x1e6b3a];
+                for (let tier = 0; tier < 4; tier++) {
+                    const cone = new THREE.Mesh(
+                        new THREE.ConeGeometry(3.4 - tier * 0.62, 4.1 - tier * 0.35, 7),
+                        new THREE.MeshStandardMaterial({ color: shades[tier], roughness: 0.85, flatShading: true })
+                    );
+                    cone.position.y = 4.2 + tier * 2.35;
+                    cone.rotation.y = tier * 0.85;
+                    group.add(cone);
+                }
+            } else if (type === 'buransh') {
+                const crownMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
+                const flowerMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, emissive: 0x9f1239, emissiveIntensity: 0.35, roughness: 0.6 });
+                for (let b = 0; b < 4; b++) {
+                    const bx = Math.cos(b * 1.6) * 1.1;
+                    const bz = Math.sin(b * 1.6) * 1.1;
+                    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 1), crownMat);
+                    crown.position.set(bx, 4.4 + (b % 2) * 0.7, bz);
+                    group.add(crown);
+
+                    for (let f = 0; f < 3; f++) {
+                        const bl = new THREE.Mesh(new THREE.SphereGeometry(0.36, 6, 6), flowerMat);
+                        bl.position.set(bx + Math.cos(f * 2.1) * 1.5, 4.7 + (f % 2) * 0.6, bz + Math.sin(f * 2.1) * 1.5);
+                        group.add(bl);
+                    }
+                }
+            } else {
+                const oakMat = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.88, flatShading: true });
+                for (let b = 0; b < 3; b++) {
+                    const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(2.5 - b * 0.25, 1), oakMat);
+                    canopy.position.set(Math.cos(b * 2.1) * 1.2, 4.3 + b * 0.9, Math.sin(b * 2.1) * 1.2);
+                    group.add(canopy);
+                }
+            }
+
+            scene.add(group);
+            state.colliders.push({ type: 'circle', x: x, z: z, r: 0.9 * scale });
+        }
+
+        function isNearAnyPath(x, z, minDist) {
+            for (const poly of PATH_NETWORK) {
+                for (let i = 0; i < poly.length - 1; i++) {
+                    const a = poly[i], b = poly[i + 1];
+                    const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+                    let t = l2 === 0 ? 0 : ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / l2;
+                    t = Math.max(0, Math.min(1, t));
+                    const d = Math.hypot(x - (a.x + t * (b.x - a.x)), z - (a.z + t * (b.z - a.z)));
+                    if (d < minDist) return true;
+                }
+            }
+            return false;
+        }
+
+        function populateFloraAndStones() {
+            const placedTrees = [];
+
+            for (let gx = -335; gx <= 335; gx += 24) {
+                for (let gz = -335; gz <= 335; gz += 24) {
+                    const x = gx + (Math.random() - 0.5) * 16;
+                    const z = gz + (Math.random() - 0.5) * 16;
+                    if (isNearAnyPath(x, z, 7.5)) continue;
+                    if (Math.hypot(x + 275, z - 45) < 33) continue;
+                    if (Math.hypot(x + 52, z + 46) < 28) continue;
+                    if (Math.hypot(x - 20, z + 14) < 12) continue;
+                    if (state.colliders.some(c => Math.hypot(x - c.x, z - c.z) < 12)) continue;
+                    if (placedTrees.some(t => Math.hypot(x - t.x, z - t.z) < 13)) continue;
+
+                    const roll = Math.random();
+                    const type = roll < 0.50 ? 'pine' : (roll < 0.78 ? 'buransh' : 'oak');
+                    createExpressiveTree(x, z, type);
+                    placedTrees.push({ x, z });
+                }
+            }
+
+            // Mossy Boulders & Slate Stones
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92, flatShading: true });
+            const mossyRockMat = new THREE.MeshStandardMaterial({ color: 0x4d7c5b, roughness: 0.9, flatShading: true });
+            for (let rx = -320; rx <= 320; rx += 32) {
+                for (let rz = -320; rz <= 320; rz += 32) {
+                    const x = rx + (Math.random() - 0.5) * 22;
+                    const z = rz + (Math.random() - 0.5) * 22;
+                    if (isNearAnyPath(x, z, 5.2)) continue;
+                    if (Math.hypot(x + 275, z - 45) < 24) continue;
+                    if (Math.hypot(x + 52, z + 46) < 25) continue;
+                    if (state.colliders.some(c => Math.hypot(x - c.x, z - c.z) < 8)) continue;
+
+                    const s = 0.7 + Math.random() * 1.4;
+                    const y = getTerrainHeight(x, z);
+                    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), Math.random() > 0.45 ? mossyRockMat : rockMat);
+                    rock.position.set(x, y + s * 0.25, z);
+                    rock.rotation.set(Math.random() * 2, Math.random() * 3, Math.random() * 2);
+                    rock.scale.set(1.25, 0.68, 1.1);
+                    scene.add(rock);
+                    if (s > 1.45) {
+                        state.colliders.push({ type: 'circle', x, z, r: s * 0.95 });
+                    }
+                }
+            }
+
+            // Stratified Meadow Grass Tufts & Wildflowers
+            const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f7d20, roughness: 0.85, side: THREE.DoubleSide });
+            const flowerColors = [0xf43f5e, 0xfbbf24, 0xf8fafc, 0xc084fc];
+            for (let gx = -320; gx <= 320; gx += 18) {
+                for (let gz = -320; gz <= 320; gz += 18) {
+                    const x = gx + (Math.random() - 0.5) * 14;
+                    const z = gz + (Math.random() - 0.5) * 14;
+                    if (isNearAnyPath(x, z, 4.5)) continue;
+                    if (Math.hypot(x + 275, z - 45) < 26) continue;
+                    if (Math.hypot(x + 52, z + 46) < 25) continue;
+                    if (Math.hypot(x, z) < 16) continue;
+                    const y = getTerrainHeight(x, z);
+                    const tuft = new THREE.Group();
+                    tuft.position.set(x, y, z);
+
+                    for (let b = 0; b < 3; b++) {
+                        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.75 + Math.random() * 0.4, 3), grassMat);
+                        blade.position.set((b - 1) * 0.16, 0.35, (b % 2) * 0.12);
+                        blade.rotation.set((Math.random() - 0.5) * 0.35, b * 1.1, (Math.random() - 0.5) * 0.35);
+                        tuft.add(blade);
+                    }
+                    if (Math.random() > 0.55) {
+                        const fl = new THREE.Mesh(
+                            new THREE.SphereGeometry(0.13, 5, 5),
+                            new THREE.MeshBasicMaterial({ color: flowerColors[Math.floor(Math.random() * flowerColors.length)] })
+                        );
+                        fl.position.set(0.1, 0.65, 0.08);
+                        tuft.add(fl);
+                    }
+                    scene.add(tuft);
+                }
+            }
+
+            // Traditional Kumaoni "Ghas ke Lute" (Conical Thatched Haystacks on Wooden Poles)
+            const hayMat = new THREE.MeshStandardMaterial({ color: 0xc29b48, roughness: 0.94 });
+            const poleMat = new THREE.MeshStandardMaterial({ color: 0x4a3728, roughness: 0.9 });
+            const haystackSpots = [
+                { x: 14, z: 6 }, { x: 42, z: -60 }, { x: -18, z: -78 }, { x: -72, z: -120 },
+                { x: -158, z: 52 }, { x: 48, z: 108 }, { x: 110, z: 20 }, { x: 158, z: -98 }
+            ];
+            haystackSpots.forEach(hs => {
+                if (isNearAnyPath(hs.x, hs.z, 5.5)) return;
+                const y = getTerrainHeight(hs.x, hs.z);
+                const g = new THREE.Group();
+                g.position.set(hs.x, y, hs.z);
+
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 5.8, 6), poleMat);
+                pole.position.y = 2.3;
+                g.add(pole);
+
+                const stack = new THREE.Mesh(new THREE.ConeGeometry(1.75, 4.1, 12), hayMat);
+                stack.position.y = 1.95;
+                g.add(stack);
+
+                scene.add(g);
+                state.colliders.push({ type: 'circle', x: hs.x, z: hs.z, r: 1.75 });
+            });
+        }
+
+        // Living Kumaon: Pahadi Cows, Goats, Fluttering Forest Birds & Strolling Villagers
+        function populateLivingKumaon() {
+            const animalSpots = [
+                { x: 12, z: 22, kind: 'cow' },
+                { x: -30, z: 55, kind: 'cow' },
+                { x: 38, z: -52, kind: 'goat' },
+                { x: -65, z: -115, kind: 'goat' },
+                { x: -150, z: 38, kind: 'cow' },
+                { x: 95, z: 18, kind: 'goat' }
+            ];
+
+            animalSpots.forEach((sp, idx) => {
+                const g = new THREE.Group();
+                const isCow = sp.kind === 'cow';
+                const coatMat = new THREE.MeshStandardMaterial({ color: isCow ? (idx % 2 === 0 ? 0xf8fafc : 0x7c2d12) : 0x475569, roughness: 0.85 });
+                const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+                const body = new THREE.Mesh(new THREE.BoxGeometry(isCow ? 1.1 : 0.65, isCow ? 0.95 : 0.55, isCow ? 1.95 : 1.05), coatMat);
+                body.position.y = isCow ? 1.05 : 0.65;
+                g.add(body);
+
+                const head = new THREE.Mesh(new THREE.BoxGeometry(isCow ? 0.65 : 0.4, isCow ? 0.62 : 0.38, isCow ? 0.72 : 0.45), coatMat);
+                head.position.set(0, isCow ? 1.35 : 0.88, isCow ? 1.15 : 0.65);
+                g.add(head);
+
+                [[-0.35, -0.65], [0.35, -0.65], [-0.35, 0.65], [0.35, 0.65]].forEach(([lx, lz]) => {
+                    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, isCow ? 0.75 : 0.45, 0.16), darkMat);
+                    leg.position.set(lx * (isCow ? 1 : 0.6), isCow ? 0.38 : 0.22, lz * (isCow ? 1 : 0.6));
+                    g.add(leg);
+                });
+
+                const y = getTerrainHeight(sp.x, sp.z);
+                g.position.set(sp.x, y, sp.z);
+                scene.add(g);
+                state.animals.push({ mesh: g, head, cx: sp.x, cz: sp.z, phase: idx * 1.4, radius: 5.5 });
+            });
+
+            // Fluttering Himalayan Forest Birds
+            const birdMat = new THREE.MeshBasicMaterial({ color: 0xe11d48, side: THREE.DoubleSide });
+            for (let b = 0; b < 14; b++) {
+                const bg = new THREE.Group();
+                const wingL = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.18), birdMat);
+                wingL.position.x = -0.22;
+                wingL.rotation.x = -Math.PI / 2;
+                bg.add(wingL);
+
+                const wingR = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.18), birdMat);
+                wingR.position.x = 0.22;
+                wingR.rotation.x = -Math.PI / 2;
+                bg.add(wingR);
+
+                const cx = (Math.random() - 0.5) * 420;
+                const cz = (Math.random() - 0.5) * 420;
+                const by = getTerrainHeight(cx, cz) + 9 + Math.random() * 8;
+                bg.position.set(cx, by, cz);
+                scene.add(bg);
+                state.birds.push({ mesh: bg, wingL, wingR, cx, cz, baseY: by, radius: 14 + Math.random() * 12, phase: b * 0.9 });
+            }
+
+            // Strolling Kumaoni Villagers along mountain footpaths
+            const shawlColors = [0xdc2626, 0xd97706, 0x0284c7, 0x7c3aed, 0x059669];
+            [0, 3, 4, 5].forEach((polyIdx, vIdx) => {
+                const poly = PATH_NETWORK[polyIdx];
+                if (!poly || poly.length < 2) return;
+                const vg = new THREE.Group();
+                const tunic = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.32, 0.42, 1.35, 8),
+                    new THREE.MeshStandardMaterial({ color: shawlColors[vIdx % shawlColors.length], roughness: 0.75 })
+                );
+                tunic.position.y = 1.05;
+                vg.add(tunic);
+
+                const head = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.24, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xd99b66, roughness: 0.65 })
+                );
+                head.position.y = 1.92;
+                vg.add(head);
+
+                const cap = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.25, 0.25, 0.14, 10),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+                );
+                cap.position.y = 2.12;
+                vg.add(cap);
+
+                const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+                const legL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.65, 0.18), legMat);
+                legL.position.set(-0.14, 0.33, 0);
+                vg.add(legL);
+
+                const legR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.65, 0.18), legMat);
+                legR.position.set(0.14, 0.33, 0);
+                vg.add(legR);
+
+                scene.add(vg);
+                state.villagers.push({
+                    mesh: vg,
+                    legL,
+                    legR,
+                    poly,
+                    segIdx: 0,
+                    t: 0.2 + vIdx * 0.15,
+                    dir: 1,
+                    speed: 3.2 + vIdx * 0.35
+                });
+            });
+        }
+
+        // Hill Traffic: Jeeps, Pickups & Compact Cars on the Valley Highway
+        function spawnMotorRoadVehicles() {
+            const motorPoly = PATH_NETWORK[2];
+            const vehicleSpecs = [
+                { type: 'maxx', color: 0xf8fafc, segIdx: 0, t: 0.15, dir: 1, speed: 12.5, laneOffset: 1.7 },
+                { type: 'pickup', color: 0xd97706, segIdx: 2, t: 0.4, dir: -1, speed: 10.5, laneOffset: -1.7 },
+                { type: 'alto', color: 0x94a3b8, segIdx: 4, t: 0.6, dir: -1, speed: 14.0, laneOffset: -1.7 }
+            ];
+
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.2 });
+            const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+            vehicleSpecs.forEach(spec => {
+                const vg = new THREE.Group();
+                const bodyMat = new THREE.MeshStandardMaterial({ color: spec.color, metalness: 0.35, roughness: 0.4 });
+                const isAlto = spec.type === 'alto';
+                const w = isAlto ? 1.75 : 2.05;
+                const len = isAlto ? 3.5 : (spec.type === 'maxx' ? 4.6 : 4.8);
+
+                const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, 0.85, len), bodyMat);
+                chassis.position.y = 0.82;
+                vg.add(chassis);
+
+                const cabinLen = spec.type === 'pickup' ? len * 0.44 : len * 0.68;
+                const cabinZ = spec.type === 'pickup' ? len * 0.22 : -len * 0.06;
+                const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.78, cabinLen), glassMat);
+                cabin.position.set(0, 1.58, cabinZ);
+                vg.add(cabin);
+
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.12, cabinLen + 0.1), bodyMat);
+                roof.position.set(0, 2.0, cabinZ);
+                vg.add(roof);
+
+                if (spec.type === 'maxx') {
+                    const carrier = new THREE.Mesh(
+                        new THREE.BoxGeometry(w * 0.82, 0.25, cabinLen * 0.85),
+                        new THREE.MeshStandardMaterial({ color: 0x475569, wireframe: true })
+                    );
+                    carrier.position.set(0, 2.18, cabinZ);
+                    vg.add(carrier);
+                } else if (spec.type === 'pickup') {
+                    const crate = new THREE.Mesh(
+                        new THREE.BoxGeometry(w * 0.82, 0.65, len * 0.45),
+                        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 })
+                    );
+                    crate.position.set(0, 1.45, -len * 0.24);
+                    vg.add(crate);
+                }
+
+                [-w * 0.34, w * 0.34].forEach(hx => {
+                    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.1), headLightMat);
+                    hl.position.set(hx, 0.88, len * 0.5 + 0.02);
+                    vg.add(hl);
+                });
+
+                const wheels = [];
+                [[-w * 0.48, len * 0.32], [w * 0.48, len * 0.32], [-w * 0.48, -len * 0.32], [w * 0.48, -len * 0.32]].forEach(([wx, wz]) => {
+                    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 12), tireMat);
+                    wheel.rotation.z = Math.PI / 2;
+                    wheel.position.set(wx, 0.4, wz);
+                    vg.add(wheel);
+                    wheels.push(wheel);
+                });
+                vg.userData.wheels = wheels;
+
+                scene.add(vg);
+                const col = { type: 'circle', x: 0, z: 0, r: 2.3 };
+                state.colliders.push(col);
+                state.vehicles.push({
+                    mesh: vg,
+                    poly: motorPoly,
+                    segIdx: spec.segIdx,
+                    t: spec.t,
+                    dir: spec.dir,
+                    speed: spec.speed,
+                    laneOffset: spec.laneOffset,
+                    collider: col
+                });
+            });
+        }
+
+        // ==========================================
+        // 6B. REALISTIC 3D COLLECTIBLE MODELS & MISSION HIGHLIGHTS
+        // ==========================================
+        function createRealisticArtifactMesh(itemId) {
+            const g = new THREE.Group();
+
+            if (itemId === 'bell') {
+                const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.22 });
+                const cordMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.8 });
+                const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 6), cordMat);
+                cord.position.y = 0.65;
+                g.add(cord);
+                const bellBody = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.65, 14, 1, true), brassMat);
+                bellBody.position.y = 0.15;
+                g.add(bellBody);
+                const rim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.05, 8, 16), brassMat);
+                rim.rotation.x = Math.PI / 2;
+                rim.position.y = -0.17;
+                g.add(rim);
+                const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), brassMat);
+                clapper.position.y = -0.18;
+                g.add(clapper);
+            } else if (itemId === 'buransh') {
+                const petalMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, emissive: 0x9f1239, emissiveIntensity: 0.3, roughness: 0.5 });
+                const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+                for (let i = 0; i < 6; i++) {
+                    const a = (i * Math.PI * 2) / 6;
+                    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), petalMat);
+                    petal.scale.set(1.2, 0.6, 1.2);
+                    petal.position.set(Math.cos(a) * 0.24, 0.15 + (i % 2) * 0.1, Math.sin(a) * 0.24);
+                    g.add(petal);
+                }
+                const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.06, 0.25), leafMat);
+                leaf.position.set(0.2, -0.05, 0);
+                leaf.rotation.z = -0.3;
+                g.add(leaf);
+            } else if (itemId === 'kafal') {
+                const berryMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.4 });
+                const twigMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.9 });
+                const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.7, 6), twigMat);
+                twig.rotation.z = 0.6;
+                g.add(twig);
+                [[-0.15, 0.1, 0.1], [0.12, 0.18, -0.08], [0.0, -0.05, 0.14], [-0.08, 0.22, -0.12], [0.16, 0.02, 0.06]].forEach(([bx, by, bz]) => {
+                    const berry = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), berryMat);
+                    berry.position.set(bx, by, bz);
+                    g.add(berry);
+                });
+            } else if (itemId === 'balmithai') {
+                const plateMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.3 });
+                const khoyaMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.7 });
+                const sugarMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.38, 0.08, 16), plateMat);
+                plate.position.y = -0.1;
+                g.add(plate);
+                [[-0.14, 0], [0.15, 0.08], [0, -0.16]].forEach(([mx, mz]) => {
+                    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.24), khoyaMat);
+                    cube.position.set(mx, 0.02, mz);
+                    g.add(cube);
+                    const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), sugarMat);
+                    pearl.position.set(mx, 0.11, mz);
+                    g.add(pearl);
+                });
+            } else if (itemId === 'pinecone') {
+                const coneMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85, flatShading: true });
+                for (let t = 0; t < 4; t++) {
+                    const layer = new THREE.Mesh(new THREE.ConeGeometry(0.32 - t * 0.05, 0.26, 7), coneMat);
+                    layer.position.y = -0.15 + t * 0.16;
+                    layer.rotation.y = t * 0.6;
+                    g.add(layer);
+                }
+            } else if (itemId === 'aipan') {
+                const scrollMat = new THREE.MeshStandardMaterial({ map: AIPAN_TEX_RED, roughness: 0.6, side: THREE.DoubleSide });
+                const rodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.6 });
+                const canvasPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.9), scrollMat);
+                g.add(canvasPlane);
+                const topRod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.92, 8), rodMat);
+                topRod.rotation.z = Math.PI / 2;
+                topRod.position.y = 0.45;
+                g.add(topRod);
+                const botRod = topRod.clone();
+                botRod.position.y = -0.45;
+                g.add(botRod);
+            } else if (itemId === 'quartz') {
+                const qMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.35, roughness: 0.15 });
+                [0, 1, 2].forEach(idx => {
+                    const shard = new THREE.Mesh(new THREE.ConeGeometry(0.16 - idx * 0.02, 0.72 - idx * 0.12, 5), qMat);
+                    shard.position.set((idx - 1) * 0.16, 0.05, (idx % 2) * 0.1);
+                    shard.rotation.z = (idx - 1) * 0.28;
+                    g.add(shard);
+                });
+            } else if (itemId === 'tea') {
+                const clayMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+                const teaMat = new THREE.MeshBasicMaterial({ color: 0xd97706 });
+                const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.55, 12), clayMat);
+                g.add(cup);
+                const liquid = new THREE.Mesh(new THREE.CircleGeometry(0.25, 12), teaMat);
+                liquid.rotation.x = -Math.PI / 2;
+                liquid.position.y = 0.25;
+                g.add(liquid);
+            } else if (itemId === 'photo') {
+                const frameMat = new THREE.MeshStandardMaterial({ color: 0x5c2d16, roughness: 0.6 });
+                const picMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+                const frame = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.58, 0.08), frameMat);
+                g.add(frame);
+                const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.45), picMat);
+                pic.position.z = 0.045;
+                g.add(pic);
+            } else {
+                const flaskMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.3, roughness: 0.2 });
+                const corkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+                const flask = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), flaskMat);
+                g.add(flask);
+                const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.28, 10), flaskMat);
+                neck.position.y = 0.34;
+                g.add(neck);
+                const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.12, 8), corkMat);
+                cork.position.y = 0.5;
+                g.add(cork);
+            }
+
+            g.scale.setScalar(1.45);
+            return g;
+        }
+
+        function getMissionNeededItemIds() {
+            const needed = new Set();
+            const lvl = LEVELS[state.currentLevelIndex];
+            if (!lvl) return needed;
+
+            lvl.tasks.forEach(t => {
+                if (t.done) return;
+                if (t.type === 'collect_item' || t.type === 'stash_item') {
+                    const inBag = state.bag.filter(b => b.id === t.itemId).length;
+                    const inStash = state.stash.filter(s => s.id === t.itemId).length;
+                    if (t.type === 'collect_item' || (inBag + inStash < t.target)) {
+                        needed.add(t.itemId);
+                    }
+                } else if (t.type === 'stash_total') {
+                    if (state.bag.length + state.stash.length < t.target) {
+                        ITEM_TYPES.forEach(it => needed.add(it.id));
+                    }
+                }
+            });
+            return needed;
+        }
+
+        function spawnWorldItems() {
+            const placements = [
+                { typeId: 'buransh', x: -34, z: -26 },
+                { typeId: 'buransh', x: -58, z: -60 },
+                { typeId: 'buransh', x: -16, z: -72 },
+                { typeId: 'pinecone', x: 18, z: -32 },
+                { typeId: 'pinecone', x: -24, z: -96 },
+                { typeId: 'pinecone', x: -65, z: 120 },
+                { typeId: 'kafal', x: -82, z: 148 },
+                { typeId: 'kafal', x: -112, z: 175 },
+                { typeId: 'kafal', x: -58, z: 165 },
+                { typeId: 'bell', x: -48, z: -40 },
+                { typeId: 'bell', x: -125, z: -242 },
+                { typeId: 'bell', x: -145, z: -262 },
+                { typeId: 'bell', x: 278, z: -80 },
+                { typeId: 'photo', x: -102, z: -216 },
+                { typeId: 'springwater', x: -252, z: 48 },
+                { typeId: 'springwater', x: -272, z: 22 },
+                { typeId: 'quartz', x: -182, z: -104 },
+                { typeId: 'quartz', x: -285, z: -148 },
+                { typeId: 'balmithai', x: 46, z: -62 },
+                { typeId: 'balmithai', x: 160, z: -98 },
+                { typeId: 'balmithai', x: 248, z: 70 },
+                { typeId: 'aipan', x: 112, z: 16 },
+                { typeId: 'tea', x: -8, z: -108 },
+                { typeId: 'tea', x: 52, z: 110 }
+            ];
+
+            const pedMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide });
+            const beamMat = new THREE.MeshBasicMaterial({
+                color: 0xfde047,
+                transparent: true,
+                opacity: 0.24,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+
+            placements.forEach((p, idx) => {
+                const itemDef = ITEM_TYPES.find(t => t.id === p.typeId);
+                const y = getWalkableSurfaceHeight(p.x, p.z);
+
+                const holder = new THREE.Group();
+                holder.position.set(p.x, y, p.z);
+
+                const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 0.75, 14), pedMat);
+                ped.position.y = -0.12;
+                holder.add(ped);
+
+                const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.18, 20), ringMat);
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.y = 0.26;
+                holder.add(ring);
+
+                const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.75, 42, 12, 1, true), beamMat);
+                beam.position.y = 21.2;
+                holder.add(beam);
+
+                const model = createRealisticArtifactMesh(itemDef.id);
+                model.position.y = 1.45;
+                holder.add(model);
+
+                scene.add(holder);
+
+                state.worldItems.push({
+                    uid: 'item_' + idx,
+                    def: itemDef,
+                    x: p.x,
+                    z: p.z,
+                    y: y,
+                    mesh: holder,
+                    model: model,
+                    ring: ring,
+                    beam: beam,
+                    collected: false,
+                    phase: idx * 0.7
+                });
+            });
+        }
+
+        // ==========================================
+        // 7. INPUT CONTROLS & POINTER LOCK
+        // ==========================================
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                if (state.activeModal) {
+                    closeStorageModal();
+                    closeQuestsModal();
+                    closeLevelUpModal();
+                    closeNavMapModal();
+                } else {
+                    openNavMapModal();
+                }
+                return;
+            }
+            const k = e.key.toLowerCase();
+            if (k === 'm') {
+                if (state.activeModal === 'navmap') closeNavMapModal();
+                else openNavMapModal();
+                return;
+            }
+            if (state.activeModal) {
+                if (e.key === 'Escape') {
+                    closeStorageModal();
+                    closeQuestsModal();
+                    closeLevelUpModal();
+                    closeNavMapModal();
+                }
+                return;
+            }
+            if (k === 'w' || e.key === 'ArrowUp') state.keys.w = true;
+            if (k === 's' || e.key === 'ArrowDown') state.keys.s = true;
+            if (k === 'a' || e.key === 'ArrowLeft') state.keys.a = true;
+            if (k === 'd' || e.key === 'ArrowRight') state.keys.d = true;
+            if (e.key === 'Shift') state.keys.shift = true;
+            if (k === 'e' || e.key === ' ') triggerContextAction();
+            if (e.key === 'Escape') {
+                closeStorageModal();
+                closeQuestsModal();
+                closeLevelUpModal();
+                closeNavMapModal();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || e.key === 'ArrowUp') state.keys.w = false;
+            if (k === 's' || e.key === 'ArrowDown') state.keys.s = false;
+            if (k === 'a' || e.key === 'ArrowLeft') state.keys.a = false;
+            if (k === 'd' || e.key === 'ArrowRight') state.keys.d = false;
+            if (e.key === 'Shift') state.keys.shift = false;
+        });
+
+        function requestFreeLook() {
+            if (state.activeModal) return;
+            SoundFX.resume();
+            try {
+                if (canvas.requestPointerLock) {
+                    canvas.requestPointerLock();
+                }
+            } catch (err) {
+                // Fallback drag look still works if sandboxed
+            }
+        }
+
+        function releaseFreeLook() {
+            try {
+                if (document.pointerLockElement === canvas && document.exitPointerLock) {
+                    document.exitPointerLock();
+                }
+            } catch (err) {}
+        }
+
+        document.addEventListener('pointerlockchange', () => {
+            state.isPointerLocked = (document.pointerLockElement === canvas);
+            const hint = document.getElementById('pointerLockHint');
+            if (state.isPointerLocked) {
+                hint.innerHTML = '🎯 Free-Look Active • Press <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">M</kbd>, <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">Tab</kbd> or <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">Esc</kbd> for Cursor';
+                hint.classList.replace('border-emerald-400/50', 'border-amber-400/60');
+            } else {
+                hint.innerHTML = '🖱️ Click ground to Free-Look • Press <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">M</kbd> or <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-amber-300 font-bold">Tab</kbd> for Map & Cursor';
+                hint.classList.replace('border-amber-400/60', 'border-emerald-400/50');
+            }
+        });
+
+        canvas.addEventListener('click', () => {
+            if (!state.isPointerLocked && !state.activeModal) {
+                requestFreeLook();
+            }
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (state.activeModal) return;
+            if (state.isPointerLocked) {
+                const sensitivity = 0.0023;
+                state.player.yaw -= e.movementX * sensitivity;
+                state.player.pitch -= e.movementY * sensitivity;
+                state.player.pitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, state.player.pitch));
+            } else if (state.isDraggingLook) {
+                const dx = e.clientX - state.lastPointerX;
+                const dy = e.clientY - state.lastPointerY;
+                state.lastPointerX = e.clientX;
+                state.lastPointerY = e.clientY;
+                state.player.yaw -= dx * 0.0045;
+                state.player.pitch -= dy * 0.0045;
+                state.player.pitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, state.player.pitch));
+            }
+        });
+
+        canvas.addEventListener('pointerdown', (e) => {
+            if (state.activeModal) return;
+            if (!state.isPointerLocked) {
+                state.isDraggingLook = true;
+                state.lastPointerX = e.clientX;
+                state.lastPointerY = e.clientY;
+            }
+        });
+
+        window.addEventListener('pointerup', () => {
+            state.isDraggingLook = false;
+        });
+
+        // Mobile Touch Joystick
+        const joystickZone = document.getElementById('joystickZone');
+        const joystickKnob = document.getElementById('joystickKnob');
+
+        function handleJoystickMove(clientX, clientY) {
+            const rect = joystickZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxR = rect.width / 2 - 12;
+            let dx = clientX - cx;
+            let dy = clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) {
+                dx = (dx / dist) * maxR;
+                dy = (dy / dist) * maxR;
+            }
+            joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            state.joystick.dx = dx / maxR;
+            state.joystick.dy = dy / maxR;
+        }
+
+        function resetJoystick() {
+            state.joystick.active = false;
+            state.joystick.dx = 0;
+            state.joystick.dy = 0;
+            joystickKnob.style.transform = 'translate(0px, 0px)';
+        }
+
+        joystickZone.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            state.joystick.active = true;
+            handleJoystickMove(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (state.joystick.active) handleJoystickMove(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('pointerup', resetJoystick);
+        window.addEventListener('pointercancel', resetJoystick);
+
+        // ==========================================
+        // 8. PATHWAY NAVIGATION ROUTING & INTERACTIVE MAP
+        // ==========================================
+        function findClosestPointOnNetwork(tx, tz) {
+            let bestPt = { x: tx, z: tz };
+            let bestDist = Infinity;
+            let bestPolyIdx = 0;
+            let bestSegIdx = 0;
+            let bestT = 0;
+
+            PATH_NETWORK.forEach((poly, pIdx) => {
+                for (let i = 0; i < poly.length - 1; i++) {
+                    const a = poly[i], b = poly[i + 1];
+                    const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+                    let t = l2 === 0 ? 0 : ((tx - a.x) * (b.x - a.x) + (tz - a.z) * (b.z - a.z)) / l2;
+                    t = Math.max(0, Math.min(1, t));
+                    const px = a.x + t * (b.x - a.x);
+                    const pz = a.z + t * (b.z - a.z);
+                    const d = Math.hypot(tx - px, tz - pz);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestPt = { x: px, z: pz };
+                        bestPolyIdx = pIdx;
+                        bestSegIdx = i;
+                        bestT = t;
+                    }
+                }
+            });
+            return { pt: bestPt, dist: bestDist, polyIdx: bestPolyIdx, segIdx: bestSegIdx, t: bestT };
+        }
+
+        function computePathwayRoute(startX, startZ, destX, destZ) {
+            const nodes = [];
+            const edges = [];
+
+            const addNode = (x, z) => {
+                for (let i = 0; i < nodes.length; i++) {
+                    if (Math.hypot(nodes[i].x - x, nodes[i].z - z) < 1.5) return i;
+                }
+                nodes.push({ x, z });
+                edges.push([]);
+                return nodes.length - 1;
+            };
+
+            const linkNodes = (i, j) => {
+                if (i === j) return;
+                const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
+                edges[i].push({ to: j, cost: d });
+                edges[j].push({ to: i, cost: d });
+            };
+
+            const polyNodeLists = PATH_NETWORK.map(poly => poly.map(pt => addNode(pt.x, pt.z)));
+            polyNodeLists.forEach(list => {
+                for (let i = 0; i < list.length - 1; i++) {
+                    linkNodes(list[i], list[i + 1]);
+                }
+            });
+
+            const injectPointOnNetwork = (px, pz) => {
+                const snap = findClosestPointOnNetwork(px, pz);
+                const snapIdx = addNode(snap.pt.x, snap.pt.z);
+                const polyList = polyNodeLists[snap.polyIdx];
+                linkNodes(snapIdx, polyList[snap.segIdx]);
+                linkNodes(snapIdx, polyList[snap.segIdx + 1]);
+                return { snapIdx, snapDist: snap.dist };
+            };
+
+            const startSnap = injectPointOnNetwork(startX, startZ);
+            const destSnap = injectPointOnNetwork(destX, destZ);
+
+            const n = nodes.length;
+            const dist = new Array(n).fill(Infinity);
+            const prev = new Array(n).fill(-1);
+            const visited = new Array(n).fill(false);
+            dist[startSnap.snapIdx] = 0;
+
+            for (let step = 0; step < n; step++) {
+                let u = -1;
+                for (let i = 0; i < n; i++) {
+                    if (!visited[i] && (u === -1 || dist[i] < dist[u])) u = i;
+                }
+                if (u === -1 || dist[u] === Infinity) break;
+                visited[u] = true;
+                for (const edge of edges[u]) {
+                    if (dist[u] + edge.cost < dist[edge.to]) {
+                        dist[edge.to] = dist[u] + edge.cost;
+                        prev[edge.to] = u;
+                    }
+                }
+            }
+
+            const routePts = [{ x: startX, z: startZ }];
+            const trailChain = [];
+            let curr = destSnap.snapIdx;
+            while (curr !== -1) {
+                trailChain.push(nodes[curr]);
+                curr = prev[curr];
+            }
+            trailChain.reverse();
+            trailChain.forEach(pt => routePts.push(pt));
+
+            if (destSnap.snapDist > 4.5) {
+                routePts.push({ x: destX, z: destZ });
+            }
+            return routePts;
+        }
+
+        function setActiveNavRoute(destName, destX, destZ) {
+            const pts = computePathwayRoute(state.player.x, state.player.z, destX, destZ);
+            state.navRoute = {
+                name: destName,
+                destX,
+                destZ,
+                points: pts
+            };
+            build3DNavigationWaypoints(pts);
+            document.getElementById('navGuidanceBanner').classList.remove('hidden');
+            document.getElementById('navBannerDest').textContent = destName;
+            showToast('🧭', `Trail route plotted to ${destName}`);
+        }
+
+        function clearNavRoute() {
+            state.navRoute = null;
+            document.getElementById('navGuidanceBanner').classList.add('hidden');
+            navWaypointMeshes.forEach(m => scene.remove(m));
+            navWaypointMeshes = [];
+            if (navLineMesh) {
+                scene.remove(navLineMesh);
+                navLineMesh = null;
+            }
+        }
+
+        function routeToLandmark(name) {
+            const lm = LANDMARKS.find(l => l.name === name);
+            if (!lm) return;
+            setActiveNavRoute(lm.name, lm.x, lm.z);
+        }
+
+        function build3DNavigationWaypoints(pts) {
+            navWaypointMeshes.forEach(m => scene.remove(m));
+            navWaypointMeshes = [];
+            if (navLineMesh) {
+                scene.remove(navLineMesh);
+                navLineMesh = null;
+            }
+            if (!pts || pts.length < 2) return;
+
+            const lineVerts = [];
+            const wpMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
+
+            for (let i = 0; i < pts.length - 1; i++) {
+                const a = pts[i], b = pts[i + 1];
+                const segDist = Math.hypot(b.x - a.x, b.z - a.z);
+                const steps = Math.max(1, Math.floor(segDist / 6));
+                for (let s = 0; s <= steps; s++) {
+                    const t = s / steps;
+                    const px = a.x + (b.x - a.x) * t;
+                    const pz = a.z + (b.z - a.z) * t;
+                    const py = getWalkableSurfaceHeight(px, pz) + 0.45;
+                    lineVerts.push(px, py, pz);
+
+                    if (s % 2 === 0) {
+                        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), wpMat);
+                        orb.position.set(px, py + 0.4, pz);
+                        scene.add(orb);
+                        navWaypointMeshes.push(orb);
+                    }
+                }
+            }
+
+            const lineGeo = new THREE.BufferGeometry();
+            lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3));
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, linewidth: 2 });
+            navLineMesh = new THREE.Line(lineGeo, lineMat);
+            scene.add(navLineMesh);
+        }
+
+        function openNavMapModal() {
+            releaseFreeLook();
+            state.activeModal = 'navmap';
+            const modal = document.getElementById('navMapModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            renderLandmarkRouteList();
+            setTimeout(() => renderNavMapCanvas(), 20);
+        }
+
+        function closeNavMapModal() {
+            const modal = document.getElementById('navMapModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            state.activeModal = null;
+        }
+
+        function renderLandmarkRouteList() {
+            const container = document.getElementById('landmarkRouteList');
+            container.innerHTML = LANDMARKS.map(lm => {
+                const d = Math.round(Math.hypot(lm.x - state.player.x, lm.z - state.player.z));
+                const isSelected = state.navRoute && state.navRoute.name === lm.name;
+                const icon = lm.type === 'safehouse' ? '🏡' : (lm.type === 'temple' ? '🛕' : (lm.type === 'spring' ? '💧' : (lm.type === 'naula' ? '⛲' : (lm.type === 'forest' ? '🌲' : '📍'))));
+                return `
+                    <button onclick="setActiveNavRoute('${lm.name}', ${lm.x}, ${lm.z}); renderNavMapCanvas(); renderLandmarkRouteList();"
+                        class="w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${isSelected ? 'bg-cyan-950/90 border-cyan-400 text-white' : 'bg-slate-950/70 hover:bg-slate-800/80 border-slate-800 text-slate-200'}">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span>${icon}</span>
+                            <span class="text-xs font-semibold truncate">${lm.name}</span>
+                        </div>
+                        <span class="text-[11px] font-mono text-cyan-300 shrink-0">${d}m</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        // Pre-rendered Shaded-Relief Cartographic Terrain Base
+        let cachedCartographicBase = null;
+        function getCartographicBaseCanvas() {
+            if (cachedCartographicBase) return cachedCartographicBase;
+            const bw = 640, bh = 440;
+            const off = document.createElement('canvas');
+            off.width = bw;
+            off.height = bh;
+            const octx = off.getContext('2d');
+
+            const img = octx.createImageData(bw, bh);
+            const data = img.data;
+            for (let py = 0; py < bh; py++) {
+                const wz = ((py / bh) - 0.5) * 680;
+                for (let px = 0; px < bw; px++) {
+                    const wx = ((px / bw) - 0.5) * 680;
+                    const h = getTerrainHeight(wx, wz);
+                    const hx = getTerrainHeight(wx + 4, wz);
+                    const hz = getTerrainHeight(wx, wz + 4);
+
+                    const slopeX = (hx - h) / 4;
+                    const slopeZ = (hz - h) / 4;
+                    const shade = Math.max(-0.35, Math.min(0.35, (-slopeX * 0.7 - slopeZ * 0.7) * 0.6));
+
+                    let r = 196, g = 216, b = 188;
+                    if (h > 26) { r = 216; g = 212; b = 198; }
+                    else if (h > 14) { r = 178; g = 205; b = 172; }
+                    else if (h < 2) { r = 160; g = 194; b = 164; }
+
+                    const distLake = Math.hypot(wx + 275, wz - 45);
+                    if (distLake < 26) {
+                        r = 56; g = 162; b = 224;
+                    }
+
+                    const interval = 4.5;
+                    const modH = Math.abs(((h % interval) + interval) % interval);
+                    const isContour = modH < 0.34;
+                    const isMajorContour = Math.abs(((h % 13.5) + 13.5) % 13.5) < 0.42;
+
+                    if (distLake >= 26 && isContour) {
+                        const cFactor = isMajorContour ? 0.68 : 0.84;
+                        r *= cFactor;
+                        g *= cFactor;
+                        b *= cFactor;
+                    } else {
+                        r = Math.max(0, Math.min(255, r + shade * 65));
+                        g = Math.max(0, Math.min(255, g + shade * 65));
+                        b = Math.max(0, Math.min(255, b + shade * 55));
+                    }
+
+                    const idx = (py * bw + px) * 4;
+                    data[idx] = r;
+                    data[idx + 1] = g;
+                    data[idx + 2] = b;
+                    data[idx + 3] = 255;
+                }
+            }
+            octx.putImageData(img, 0, 0);
+
+            octx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+            octx.lineWidth = 1;
+            for (let g = 80; g < bw; g += 80) {
+                octx.beginPath(); octx.moveTo(g, 0); octx.lineTo(g, bh); octx.stroke();
+            }
+            for (let g = 80; g < bh; g += 80) {
+                octx.beginPath(); octx.moveTo(0, g); octx.lineTo(bw, g); octx.stroke();
+            }
+
+            cachedCartographicBase = off;
+            return off;
+        }
+
+        function drawSmoothPolyline(ctx, poly, toCanvasX, toCanvasY) {
+            if (poly.length < 2) return;
+            ctx.beginPath();
+            ctx.moveTo(toCanvasX(poly[0].x), toCanvasY(poly[0].z));
+            for (let i = 1; i < poly.length - 1; i++) {
+                const xc = (toCanvasX(poly[i].x) + toCanvasX(poly[i + 1].x)) / 2;
+                const yc = (toCanvasY(poly[i].z) + toCanvasY(poly[i + 1].z)) / 2;
+                ctx.quadraticCurveTo(toCanvasX(poly[i].x), toCanvasY(poly[i].z), xc, yc);
+            }
+            const last = poly[poly.length - 1];
+            ctx.lineTo(toCanvasX(last.x), toCanvasY(last.z));
+            ctx.stroke();
+        }
+
+        function renderNavMapCanvas() {
+            const mapCanvas = document.getElementById('navMapCanvas');
+            if (!mapCanvas) return;
+            const rect = mapCanvas.parentElement.getBoundingClientRect();
+            mapCanvas.width = rect.width || 560;
+            mapCanvas.height = rect.height || 385;
+            const ctx = mapCanvas.getContext('2d');
+            const W = mapCanvas.width;
+            const H = mapCanvas.height;
+
+            const toCanvasX = (wx) => ((wx + 340) / 680) * W;
+            const toCanvasY = (wz) => ((wz + 340) / 680) * H;
+
+            ctx.drawImage(getCartographicBaseCanvas(), 0, 0, W, H);
+
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            PATH_NETWORK.forEach((poly, idx) => {
+                if (idx === 2) return;
+                ctx.strokeStyle = 'rgba(120, 113, 108, 0.55)';
+                ctx.lineWidth = 4.5;
+                drawSmoothPolyline(ctx, poly, toCanvasX, toCanvasY);
+
+                ctx.strokeStyle = '#f5f5f4';
+                ctx.lineWidth = 2;
+                drawSmoothPolyline(ctx, poly, toCanvasX, toCanvasY);
+            });
+
+            const motorPoly = PATH_NETWORK[2];
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 6.5;
+            drawSmoothPolyline(ctx, motorPoly, toCanvasX, toCanvasY);
+
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([7, 6]);
+            drawSmoothPolyline(ctx, motorPoly, toCanvasX, toCanvasY);
+            ctx.setLineDash([]);
+
+            if (state.navRoute && state.navRoute.points.length > 1) {
+                ctx.strokeStyle = 'rgba(6, 182, 212, 0.38)';
+                ctx.lineWidth = 9;
+                drawSmoothPolyline(ctx, state.navRoute.points, toCanvasX, toCanvasY);
+
+                ctx.strokeStyle = '#0284c7';
+                ctx.lineWidth = 3.5;
+                drawSmoothPolyline(ctx, state.navRoute.points, toCanvasX, toCanvasY);
+            }
+
+            const neededIds = getMissionNeededItemIds();
+            state.worldItems.forEach(item => {
+                if (item.collected || !neededIds.has(item.def.id)) return;
+                const ix = toCanvasX(item.x);
+                const iy = toCanvasY(item.z);
+                ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+                ctx.beginPath(); ctx.arc(ix, iy, 7, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#d97706';
+                ctx.beginPath(); ctx.arc(ix, iy, 3.5, 0, Math.PI * 2); ctx.fill();
+            });
+
+            ctx.font = '700 10px Inter, sans-serif';
+            const placedLabels = [];
+            LANDMARKS.forEach(lm => {
+                const lx = toCanvasX(lm.x);
+                const ly = toCanvasY(lm.z);
+                const isHome = lm.type === 'safehouse';
+                const isTemple = lm.type === 'temple';
+
+                ctx.fillStyle = isHome ? '#d97706' : (isTemple ? '#9333ea' : '#0284c7');
+                ctx.beginPath();
+                ctx.arc(lx, ly, isHome ? 5.5 : 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                const tooClose = placedLabels.some(p => Math.hypot(p.x - lx, p.y - ly) < 42);
+                if (!tooClose || isHome || isTemple) {
+                    placedLabels.push({ x: lx, y: ly });
+                    const labelY = ly - 8;
+                    const textW = ctx.measureText(lm.name).width;
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+                    ctx.beginPath();
+                    ctx.roundRect(lx - textW / 2 - 4, labelY - 9, textW + 8, 13, 4);
+                    ctx.fill();
+
+                    ctx.fillStyle = isHome ? '#fde68a' : '#f8fafc';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(lm.name, lx, labelY);
+                }
+            });
+
+            const px = toCanvasX(state.player.x);
+            const py = toCanvasY(state.player.z);
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.35)';
+            ctx.beginPath(); ctx.arc(px, py, 11, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#059669';
+            ctx.beginPath(); ctx.arc(px, py, 5.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            const statusEl = document.getElementById('mapRouteStatusText');
+            if (state.navRoute) {
+                const d = Math.round(Math.hypot(state.navRoute.destX - state.player.x, state.navRoute.destZ - state.player.z));
+                statusEl.innerHTML = `Routing to <strong class="text-cyan-300">${state.navRoute.name}</strong> (${d}m away)`;
+            } else {
+                statusEl.textContent = 'Tip: Select a landmark on the right or click anywhere on the map to route.';
+            }
+        }
+
+        function renderHudMinimap() {
+            const mini = document.getElementById('hudMinimapCanvas');
+            if (!mini) return;
+            const W = mini.width || 176;
+            const H = mini.height || 144;
+            if (mini.width !== 176) { mini.width = 176; mini.height = 144; }
+            const ctx = mini.getContext('2d');
+
+            const scale = 0.72;
+            const toMiniX = (wx) => W / 2 + (wx - state.player.x) * scale;
+            const toMiniY = (wz) => H / 2 + (wz - state.player.z) * scale;
+
+            const base = getCartographicBaseCanvas();
+            const srcX = ((state.player.x + 340) / 680) * base.width - (W / (2 * scale)) * (base.width / 680);
+            const srcY = ((state.player.z + 340) / 680) * base.height - (H / (2 * scale)) * (base.height / 680);
+            const srcW = (W / scale) * (base.width / 680);
+            const srcH = (H / scale) * (base.height / 680);
+
+            ctx.fillStyle = '#a8c6a0';
+            ctx.fillRect(0, 0, W, H);
+            ctx.drawImage(base, srcX, srcY, srcW, srcH, 0, 0, W, H);
+
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            PATH_NETWORK.forEach((poly, idx) => {
+                ctx.strokeStyle = idx === 2 ? '#1e293b' : '#f5f5f4';
+                ctx.lineWidth = idx === 2 ? 4 : 2.5;
+                drawSmoothPolyline(ctx, poly, toMiniX, toMiniY);
+            });
+
+            if (state.navRoute && state.navRoute.points.length > 1) {
+                ctx.strokeStyle = '#0284c7';
+                ctx.lineWidth = 3.5;
+                drawSmoothPolyline(ctx, state.navRoute.points, toMiniX, toMiniY);
+            }
+
+            const neededIds = getMissionNeededItemIds();
+            let nearestArt = null;
+            let nearestDist = Infinity;
+            state.worldItems.forEach(item => {
+                if (item.collected || !neededIds.has(item.def.id)) return;
+                const d = Math.hypot(item.x - state.player.x, item.z - state.player.z);
+                if (d < nearestDist) {
+                    nearestDist = d;
+                    nearestArt = item;
+                }
+                const ix = toMiniX(item.x);
+                const iy = toMiniY(item.z);
+                if (ix >= -8 && ix <= W + 8 && iy >= -8 && iy <= H + 8) {
+                    ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+                    ctx.beginPath(); ctx.arc(ix, iy, 6, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#d97706';
+                    ctx.beginPath(); ctx.arc(ix, iy, 3, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+
+            const hudArtEl = document.getElementById('nearestArtifactHud');
+            if (hudArtEl) {
+                if (nearestArt) {
+                    hudArtEl.textContent = `Mission Target: ${nearestArt.def.icon} ${nearestArt.def.name} (${Math.round(nearestDist)}m)`;
+                } else {
+                    hudArtEl.textContent = 'All mission items gathered!';
+                }
+            }
+
+            const hx = toMiniX(0);
+            const hy = toMiniY(0);
+            ctx.fillStyle = '#d97706';
+            ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.save();
+            ctx.translate(W / 2, H / 2);
+            ctx.rotate(-state.player.yaw);
+            ctx.fillStyle = 'rgba(5, 150, 105, 0.28)';
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, 22, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#059669';
+            ctx.beginPath();
+            ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        document.getElementById('navMapCanvas').addEventListener('click', (e) => {
+            const mapCanvas = e.target;
+            const rect = mapCanvas.getBoundingClientRect();
+            const cx = e.clientX - rect.left;
+            const cy = e.clientY - rect.top;
+            const wx = (cx / rect.width) * 680 - 340;
+            const wz = (cy / rect.height) * 680 - 340;
+
+            let chosenName = 'Custom Trail Pin';
+            let targetX = wx, targetZ = wz;
+            for (const lm of LANDMARKS) {
+                if (Math.hypot(lm.x - wx, lm.z - wz) < 22) {
+                    chosenName = lm.name;
+                    targetX = lm.x;
+                    targetZ = lm.z;
+                    break;
+                }
+            }
+            setActiveNavRoute(chosenName, targetX, targetZ);
+            renderNavMapCanvas();
+            renderLandmarkRouteList();
+        });
+
+        // ==========================================
+        // 9. GAMEPLAY ACTIONS, LEVELS & STORAGE UI
+        // ==========================================
+        function showToast(icon, message) {
+            const banner = document.getElementById('toastBanner');
+            document.getElementById('toastIcon').textContent = icon;
+            document.getElementById('toastMessage').textContent = message;
+            banner.classList.remove('opacity-0', '-translate-y-3');
+            banner.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                banner.classList.remove('opacity-100', 'translate-y-0');
+                banner.classList.add('opacity-0', '-translate-y-3');
+            }, 2800);
+        }
+
+        function triggerContextAction() {
+            if (state.activeModal) return;
+            if (state.nearItem) {
+                pickupWorldItem(state.nearItem);
+            } else if (state.nearSafeHouse) {
+                openStorageModal('house');
+            }
+        }
+
+        function pickupWorldItem(wItem) {
+            if (wItem.collected) return;
+            if (state.bag.length >= state.bagCapacity) {
+                showToast('🎒', `Backpack full (${state.bagCapacity}/${state.bagCapacity})! Store items at Safe House.`);
+                return;
+            }
+            wItem.collected = true;
+            wItem.mesh.visible = false;
+            state.bag.push(wItem.def);
+            state.collectedCounts[wItem.def.id] = (state.collectedCounts[wItem.def.id] || 0) + 1;
+
+            SoundFX.playPickup();
+            showToast(wItem.def.icon, `Picked up ${wItem.def.name}!`);
+            evaluateTasks();
+            updateHUD();
+        }
+
+        function depositItem(bagIndex) {
+            if (!state.nearSafeHouse) {
+                showToast('⚠️', 'Walk to Talla Seem Safe House to store items!');
+                return;
+            }
+            const [item] = state.bag.splice(bagIndex, 1);
+            if (item) {
+                state.stash.push(item);
+                SoundFX.playDeposit();
+                showToast('🏡', `Stored ${item.name} in Safe House!`);
+                evaluateTasks();
+                updateHUD();
+                renderStorageLists();
+            }
+        }
+
+        function depositAllItems() {
+            if (!state.nearSafeHouse) {
+                showToast('⚠️', 'Walk to Talla Seem Safe House to store items!');
+                return;
+            }
+            if (state.bag.length === 0) return;
+            const count = state.bag.length;
+            state.stash.push(...state.bag);
+            state.bag = [];
+            SoundFX.playDeposit();
+            showToast('🏡', `Stored ${count} item(s) safely at Talla Seem!`);
+            evaluateTasks();
+            updateHUD();
+            renderStorageLists();
+        }
+
+        function withdrawItem(stashIndex) {
+            if (!state.nearSafeHouse) {
+                showToast('⚠️', 'Walk to Talla Seem Safe House to withdraw items!');
+                return;
+            }
+            if (state.bag.length >= state.bagCapacity) {
+                showToast('🎒', 'Your backpack is full!');
+                return;
+            }
+            const [item] = state.stash.splice(stashIndex, 1);
+            if (item) {
+                state.bag.push(item);
+                SoundFX.playPickup();
+                showToast('🎒', `Moved ${item.name} to backpack.`);
+                updateHUD();
+                renderStorageLists();
+            }
+        }
+
+        function evaluateTasks() {
+            const lvl = LEVELS[state.currentLevelIndex];
+            if (!lvl) return;
+
+            let allDone = true;
+            lvl.tasks.forEach(task => {
+                if (task.type === 'visit') {
+                    task.current = state.visitedLandmarks.has(task.targetLandmark) ? 1 : 0;
+                } else if (task.type === 'collect_item') {
+                    task.current = Math.min(task.target, state.collectedCounts[task.itemId] || 0);
+                } else if (task.type === 'stash_total') {
+                    task.current = Math.min(task.target, state.stash.length);
+                } else if (task.type === 'stash_item') {
+                    const count = state.stash.filter(s => s.id === task.itemId).length;
+                    task.current = Math.min(task.target, count);
+                }
+                task.done = task.current >= task.target;
+                if (!task.done) allDone = false;
+            });
+
+            if (allDone) {
+                lvl.applyReward();
+                SoundFX.playLevelUp();
+                releaseFreeLook();
+                document.getElementById('lvlUpTitle').textContent = `Level ${lvl.id}: ${lvl.title}`;
+                document.getElementById('lvlUpDesc').textContent = lvl.subtitle;
+                document.getElementById('lvlUpReward').textContent = lvl.rewardText;
+
+                const upModal = document.getElementById('levelUpModal');
+                upModal.classList.remove('hidden');
+                upModal.classList.add('flex');
+                state.activeModal = 'levelup';
+
+                if (state.currentLevelIndex < LEVELS.length - 1) {
+                    state.currentLevelIndex++;
+                }
+            }
+        }
+
+        function openStorageModal() {
+            releaseFreeLook();
+            state.activeModal = 'storage';
+            const modal = document.getElementById('storageModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const warn = document.getElementById('storageDistanceWarning');
+            if (state.nearSafeHouse) warn.classList.add('hidden');
+            else warn.classList.remove('hidden');
+
+            renderStorageLists();
+        }
+
+        function closeStorageModal() {
+            const modal = document.getElementById('storageModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            state.activeModal = null;
+        }
+
+        function openQuestsModal() {
+            releaseFreeLook();
+            state.activeModal = 'quests';
+            const modal = document.getElementById('questsModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            renderAllLevelsModal();
+        }
+
+        function closeQuestsModal() {
+            const modal = document.getElementById('questsModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            state.activeModal = null;
+        }
+
+        function closeLevelUpModal() {
+            const modal = document.getElementById('levelUpModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            state.activeModal = null;
+            updateHUD();
+        }
+
+        function renderStorageLists() {
+            document.getElementById('modalBagCount').textContent = `${state.bag.length} / ${state.bagCapacity}`;
+            document.getElementById('modalStashCount').textContent = `${state.stash.length} Stored`;
+
+            const bagEl = document.getElementById('bagItemsContainer');
+            if (state.bag.length === 0) {
+                bagEl.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center text-xs text-slate-500 py-8">Your backpack is empty.<br>Follow the golden beacons to forage Kumaoni treasures!</div>`;
+            } else {
+                bagEl.innerHTML = state.bag.map((item, idx) => `
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-xl">${item.icon}</span>
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-white truncate">${item.name}</div>
+                                <div class="text-[10px] text-slate-400 truncate">${item.desc}</div>
+                            </div>
+                        </div>
+                        <button onclick="depositItem(${idx})" ${!state.nearSafeHouse ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 hover:text-slate-950 disabled:opacity-30 text-amber-300 text-[11px] font-bold shrink-0 transition">
+                            Store
+                        </button>
+                    </div>
+                `).join('');
+            }
+
+            const depositAllBtn = document.getElementById('depositAllBtn');
+            depositAllBtn.disabled = !state.nearSafeHouse || state.bag.length === 0;
+
+            const stashEl = document.getElementById('stashItemsContainer');
+            if (state.stash.length === 0) {
+                stashEl.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center text-xs text-amber-200/40 py-8">Safe House chest is empty.<br>Deposit items here to complete expedition tasks!</div>`;
+            } else {
+                stashEl.innerHTML = state.stash.map((item, idx) => `
+                    <div class="bg-slate-950/70 border border-amber-500/25 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-xl">${item.icon}</span>
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-amber-100 truncate">${item.name}</div>
+                                <div class="text-[10px] text-amber-300/70">+${item.points} Heritage Pts</div>
+                            </div>
+                        </div>
+                        <button onclick="withdrawItem(${idx})" ${!state.nearSafeHouse ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 text-[11px] font-semibold shrink-0 transition">
+                            Take
+                        </button>
+                    </div>
+                `).join('');
+            }
+
+            const totalPts = state.stash.reduce((sum, it) => sum + it.points, 0);
+            document.getElementById('collectionValueText').textContent = `${totalPts} pts`;
+        }
+
+        function renderAllLevelsModal() {
+            const container = document.getElementById('allLevelsContainer');
+            container.innerHTML = LEVELS.map((lvl, idx) => {
+                const isCurrent = idx === state.currentLevelIndex;
+                const isPast = idx < state.currentLevelIndex;
+                return `
+                    <div class="rounded-2xl border p-4 ${isCurrent ? 'bg-amber-950/25 border-amber-400/60' : (isPast ? 'bg-emerald-950/20 border-emerald-500/40' : 'bg-slate-950/60 border-slate-800')}">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${isCurrent ? 'bg-amber-500 text-slate-950' : (isPast ? 'bg-emerald-500/30 text-emerald-300' : 'bg-slate-800 text-slate-400')}">
+                                    ${isPast ? 'Completed' : (isCurrent ? 'Active Level' : `Level ${lvl.id}`)}
+                                </span>
+                                <h3 class="font-bold text-sm text-white">${lvl.title}</h3>
+                            </div>
+                            <span class="text-[11px] font-semibold text-amber-300">🎁 ${lvl.rewardText}</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mb-2.5">${lvl.subtitle}</p>
+                        <div class="space-y-1">
+                            ${lvl.tasks.map(t => `
+                                <div class="flex items-center justify-between text-xs ${t.done ? 'text-emerald-300 line-through opacity-80' : 'text-slate-200'}">
+                                    <span>${t.done ? '✅' : '⬜'} ${t.text}</span>
+                                    <span class="font-mono text-[11px]">${t.current}/${t.target}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateHUD() {
+            document.getElementById('bagCountBadge').textContent = `${state.bag.length} / ${state.bagCapacity}`;
+            document.getElementById('stashCountBadge').textContent = `${state.stash.length} Stored`;
+
+            const lvl = LEVELS[state.currentLevelIndex];
+            if (lvl) {
+                document.getElementById('hudLevelBadge').textContent = `Level ${lvl.id}/${LEVELS.length}`;
+                document.getElementById('hudLevelTitle').textContent = lvl.title;
+                document.getElementById('hudTaskList').innerHTML = lvl.tasks.map(t => `
+                    <div class="flex items-center justify-between gap-2 ${t.done ? 'text-emerald-300 line-through opacity-75' : 'text-slate-200'}">
+                        <span class="truncate">${t.done ? '✅' : '🔸'} ${t.text}</span>
+                        <span class="font-mono text-[10px] text-amber-300 shrink-0">${t.current}/${t.target}</span>
+                    </div>
+                `).join('');
+            }
+
+            const lat = (29.6017 - state.player.z * 0.000045).toFixed(4);
+            const lon = (79.4145 + state.player.x * 0.000052).toFixed(4);
+            const alt = Math.round(1510 + getWalkableSurfaceHeight(state.player.x, state.player.z) * 4.2);
+            document.getElementById('coordText').textContent = `${lat}° N, ${lon}° E • Alt ${alt}m`;
+
+            let nearestLm = LANDMARKS[0];
+            let nearestLmDist = Infinity;
+            LANDMARKS.forEach(lm => {
+                const d = Math.hypot(lm.x - state.player.x, lm.z - state.player.z);
+                if (d < nearestLmDist) {
+                    nearestLmDist = d;
+                    nearestLm = lm;
+                }
+                if (d < 28 && !state.visitedLandmarks.has(lm.name)) {
+                    state.visitedLandmarks.add(lm.name);
+                    showToast('📍', `Discovered ${lm.name}!`);
+                    evaluateTasks();
+                }
+            });
+            document.getElementById('currentZoneName').textContent = nearestLmDist < 42 ? nearestLm.name : 'Kumaon Pine Hills';
+
+            const homeDist = Math.hypot(state.player.x, state.player.z);
+            document.getElementById('safeHouseDistText').textContent = `${Math.round(homeDist)}m`;
+            const angleToHome = Math.atan2(-state.player.x, -state.player.z);
+            const relAngle = angleToHome - state.player.yaw;
+            document.getElementById('compassArrow').style.transform = `rotate(${-relAngle}rad)`;
+
+            if (state.navRoute) {
+                const navDist = Math.round(Math.hypot(state.navRoute.destX - state.player.x, state.navRoute.destZ - state.player.z));
+                document.getElementById('navBannerDist').textContent = `${navDist}m`;
+                if (navDist < 12) {
+                    showToast('🎯', `Arrived at ${state.navRoute.name}!`);
+                    clearNavRoute();
+                }
+            }
+
+            state.nearSafeHouse = homeDist < 16.5;
+            let closestItem = null;
+            let closestItemDist = 5.5;
+            state.worldItems.forEach(wItem => {
+                if (wItem.collected) return;
+                const d = Math.hypot(wItem.x - state.player.x, wItem.z - state.player.z);
+                if (d < closestItemDist) {
+                    closestItemDist = d;
+                    closestItem = wItem;
+                }
+            });
+            state.nearItem = closestItem;
+
+            const promptEl = document.getElementById('actionPrompt');
+            if (state.nearItem) {
+                promptEl.classList.remove('hidden');
+                document.getElementById('actionIcon').textContent = state.nearItem.def.icon;
+                document.getElementById('actionText').textContent = `Pick up ${state.nearItem.def.name} (E)`;
+            } else if (state.nearSafeHouse) {
+                promptEl.classList.remove('hidden');
+                document.getElementById('actionIcon').textContent = '🏡';
+                document.getElementById('actionText').textContent = `Open Safe House Storage (E)`;
+            } else {
+                promptEl.classList.add('hidden');
+            }
+        }
+
+        // ==========================================
+        // 10. MAIN 60FPS ANIMATION LOOP
+        // ==========================================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const elapsed = clock.getElapsedTime();
+
+            // 1. Player Movement (when no modal is open)
+            let isPlayerMoving = false;
+            if (!state.activeModal) {
+                let forward = 0;
+                let strafe = 0;
+                if (state.keys.w) forward += 1;
+                if (state.keys.s) forward -= 1;
+                if (state.keys.d) strafe += 1;
+                if (state.keys.a) strafe -= 1;
+
+                if (state.joystick.active) {
+                    forward -= state.joystick.dy;
+                    strafe += state.joystick.dx;
+                }
+
+                const inputMag = Math.hypot(forward, strafe);
+                if (inputMag > 0.05) {
+                    isPlayerMoving = true;
+                    const normF = forward / Math.max(1, inputMag);
+                    const normS = strafe / Math.max(1, inputMag);
+                    const sprintMult = state.keys.shift ? 1.55 : 1.0;
+
+                    const sinY = Math.sin(state.player.yaw);
+                    const cosY = Math.cos(state.player.yaw);
+
+                    const vx = (-sinY * normF + cosY * normS) * state.player.speed * sprintMult * dt;
+                    const vz = (-cosY * normF - sinY * normS) * state.player.speed * dt;
+
+                    const resolved = resolvePlayerCollisions(state.player.x + vx, state.player.z + vz);
+                    state.player.x = resolved.x;
+                    state.player.z = resolved.z;
+                    state.player.bobTimer += dt * (state.keys.shift ? 15 : 11);
+                } else {
+                    state.player.bobTimer = 0;
+                }
+            }
+
+            // 2. Camera Height with Realistic Kakdi Talab Water Buoyancy & Head Bobbing
+            let groundY = getWalkableSurfaceHeight(state.player.x, state.player.z);
+            let bobOffset = Math.sin(state.player.bobTimer) * 0.11;
+
+            if (state.lake) {
+                const distToLake = Math.hypot(state.player.x - state.lake.x, state.player.z - state.lake.z);
+                if (distToLake < state.lake.radius) {
+                    const waterFloatY = state.lake.surfaceY - 0.55;
+                    if (groundY < waterFloatY) {
+                        groundY = waterFloatY;
+                        bobOffset = Math.sin(elapsed * 2.8) * 0.08;
+                    }
+                }
+            }
+
+            camera.position.set(
+                state.player.x,
+                groundY + state.player.eyeHeight + bobOffset,
+                state.player.z
+            );
+            camera.rotation.y = state.player.yaw;
+            camera.rotation.x = state.player.pitch;
+
+            // Keep sky dome centered on camera
+            if (skyDomeMesh) {
+                skyDomeMesh.position.set(state.player.x, 0, state.player.z);
+            }
+            if (sunHaloMesh) {
+                const pulse = 1 + Math.sin(elapsed * 1.4) * 0.05;
+                sunHaloMesh.scale.setScalar(pulse);
+            }
+
+            // 2a. Animate Drifting Cumulus Clouds & Soaring Himalayan Eagles
+            skyClouds.forEach(cl => {
+                cl.mesh.position.x += cl.speed * dt;
+                if (cl.mesh.position.x > 580) cl.mesh.position.x = -580;
+                cl.mesh.position.y = cl.baseY + Math.sin(elapsed * 0.35 + cl.phase) * 1.8;
+            });
+
+            soaringEagles.forEach(eg => {
+                eg.angle += eg.speed * dt;
+                const ex = eg.cx + Math.cos(eg.angle) * eg.radius;
+                const ez = eg.cz + Math.sin(eg.angle) * eg.radius;
+                eg.mesh.position.set(ex, eg.baseY + Math.sin(elapsed * 0.7 + eg.angle) * 3.5, ez);
+                eg.mesh.rotation.y = -eg.angle;
+                eg.mesh.rotation.z = -0.22;
+                const flap = Math.sin(elapsed * 4.5 + eg.angle * 3) * 0.28;
+                eg.wingL.rotation.z = flap;
+                eg.wingR.rotation.z = -flap;
+            });
+
+            // 2b. Animate Grazing Animals, Fluttering Forest Birds & Strolling Villagers
+            state.animals.forEach(an => {
+                const t = elapsed * 0.45 + an.phase;
+                const ax = an.cx + Math.cos(t) * an.radius;
+                const az = an.cz + Math.sin(t) * an.radius;
+                const ay = getTerrainHeight(ax, az);
+                an.mesh.position.set(ax, ay, az);
+                an.mesh.rotation.y = -t;
+                an.head.rotation.x = Math.max(0, Math.sin(elapsed * 2.2 + an.phase) * 0.45);
+            });
+
+            state.birds.forEach(bd => {
+                const t = elapsed * 1.3 + bd.phase;
+                const bx = bd.cx + Math.cos(t) * bd.radius;
+                const bz = bd.cz + Math.sin(t) * bd.radius;
+                bd.mesh.position.set(bx, bd.baseY + Math.sin(t * 2) * 1.4, bz);
+                bd.mesh.rotation.y = -t;
+                const flap = Math.sin(elapsed * 13 + bd.phase) * 0.55;
+                bd.wingL.rotation.z = flap;
+                bd.wingR.rotation.z = -flap;
+            });
+
+            state.villagers.forEach(v => {
+                if (v.poly.length < 2) return;
+                const nextIdx = v.segIdx + v.dir;
+                if (nextIdx < 0 || nextIdx >= v.poly.length) {
+                    v.dir *= -1;
+                    return;
+                }
+                const a = v.poly[v.segIdx];
+                const b = v.poly[nextIdx];
+                const segLen = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
+                v.t += (v.speed * dt) / segLen;
+                if (v.t >= 1) {
+                    v.t = 0;
+                    v.segIdx = nextIdx;
+                }
+                const vx = a.x + (b.x - a.x) * v.t;
+                const vz = a.z + (b.z - a.z) * v.t;
+                const vy = getWalkableSurfaceHeight(vx, vz);
+                v.mesh.position.set(vx, vy, vz);
+                v.mesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+
+                const stride = Math.sin(elapsed * 7 + v.segIdx) * 0.45;
+                v.legL.rotation.x = stride;
+                v.legR.rotation.x = -stride;
+            });
+
+            // 2c. Animate Hill Vehicles (Maxx, Pickups & Altos) along Simoli-Tarikhet Motor Road
+            state.vehicles.forEach(veh => {
+                if (veh.poly.length < 2) return;
+                const nextIdx = veh.segIdx + veh.dir;
+                if (nextIdx < 0 || nextIdx >= veh.poly.length) {
+                    veh.dir *= -1;
+                    veh.laneOffset *= -1;
+                    return;
+                }
+                const a = veh.poly[veh.segIdx];
+                const b = veh.poly[nextIdx];
+                const dx = b.x - a.x;
+                const dz = b.z - a.z;
+                const segLen = Math.max(1, Math.hypot(dx, dz));
+
+                // Slow down and honk horn if player steps onto the road near an oncoming vehicle
+                const distPlayer = Math.hypot(veh.mesh.position.x - state.player.x, veh.mesh.position.z - state.player.z);
+                const effectiveSpeed = distPlayer < 10 ? veh.speed * 0.25 : veh.speed;
+                if (distPlayer < 11 && (!veh.lastHonk || elapsed - veh.lastHonk > 3.5)) {
+                    veh.lastHonk = elapsed;
+                    SoundFX.playCarHorn(0.22);
+                }
+
+                veh.t += (effectiveSpeed * dt) / segLen;
+                if (veh.t >= 1) {
+                    veh.t = 0;
+                    veh.segIdx = nextIdx;
+                }
+                const travelAng = Math.atan2(dx, dz);
+                const rightX = Math.cos(travelAng);
+                const rightZ = -Math.sin(travelAng);
+
+                const vx = a.x + dx * veh.t + rightX * Math.abs(veh.laneOffset);
+                const vz = a.z + dz * veh.t + rightZ * Math.abs(veh.laneOffset);
+                const vy = getTerrainHeight(vx, vz);
+
+                veh.mesh.position.set(vx, vy, vz);
+                veh.mesh.rotation.y = travelAng;
+                veh.collider.x = vx;
+                veh.collider.z = vz;
+
+                if (veh.mesh.userData.wheels) {
+                    veh.mesh.userData.wheels.forEach(w => {
+                        w.rotation.x += (effectiveSpeed * dt) / 0.4;
+                    });
+                }
+            });
+
+            // 3. Animate Collectibles (Show Skyward Beacon ONLY for current mission items)
+            const neededIds = getMissionNeededItemIds();
+            state.worldItems.forEach(wItem => {
+                if (wItem.collected) return;
+                wItem.model.rotation.y += dt * 1.6;
+                wItem.model.position.y = 1.45 + Math.sin(elapsed * 2.6 + wItem.phase) * 0.16;
+                const pulse = 1 + Math.sin(elapsed * 4 + wItem.phase) * 0.12;
+                wItem.ring.scale.set(pulse, pulse, 1);
+
+                const isMissionNeeded = neededIds.has(wItem.def.id);
+                wItem.beam.visible = isMissionNeeded;
+                if (isMissionNeeded) {
+                    wItem.beam.material.opacity = 0.22 + Math.sin(elapsed * 3.2 + wItem.phase) * 0.08;
+                }
+            });
+
+            // 4. Animate Kakdi Jharna Waterfall & Lake Shimmer
+            waterfallSheets.forEach(ws => {
+                ws.mesh.position.y = ws.baseY - ((elapsed * 9 + ws.phase) % 2.4);
+            });
+            waterfallFoamRings.forEach(fr => {
+                const s = 1 + ((elapsed * 1.4 + fr.phase) % 2.2);
+                fr.mesh.scale.set(s, s, 1);
+                fr.mesh.material.opacity = Math.max(0, 0.75 - (s - 1) * 0.34);
+            });
+            waterfallMistClouds.forEach(mc => {
+                mc.mesh.position.y = mc.baseY + ((elapsed * 1.2 + mc.phase) % 2.5);
+                const sc = 0.85 + Math.sin(elapsed * 2 + mc.phase) * 0.25;
+                mc.mesh.scale.setScalar(sc);
+            });
+            if (lakeWaterMesh) {
+                lakeWaterMesh.material.emissiveIntensity = 0.25 + Math.sin(elapsed * 2.2) * 0.06;
+            }
+
+            // 5. Animate 3D Trail Navigation Waypoints
+            navWaypointMeshes.forEach((orb, i) => {
+                orb.rotation.y += dt * 2.5;
+                orb.position.y += Math.sin(elapsed * 4 + i * 0.5) * 0.004;
+            });
+
+            // 6. Update Ambient Mountain Audio (Wind, Waterfall, Temple Bells & Footsteps)
+            const distToJharna = Math.hypot(state.player.x + 292, state.player.z - 42);
+            const distToTemple = Math.min(
+                Math.hypot(state.player.x + 52, state.player.z + 46),
+                Math.hypot(state.player.x + 135, state.player.z + 255)
+            );
+            SoundFX.update(dt, isPlayerMoving, distToJharna, distToTemple, 999);
+
+            // 7. Update HUD & Live Minimap
+            updateHUD();
+            renderHudMinimap();
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function() {
+            initThreeJS();
+            evaluateTasks();
+            updateHUD();
+            renderHudMinimap();
+            animate();
+        };
+    </script>
+</body>
+</html>
